@@ -508,6 +508,8 @@ window.__ModuleLoader__.load({
       const [reviseTarget, setReviseTarget] = React.useState(null)
       const [reviseContent, setReviseContent] = React.useState('')
       const [reviseReason, setReviseReason] = React.useState('')
+      const [restoreTarget, setRestoreTarget] = React.useState(null)
+      const [restoreReason, setRestoreReason] = React.useState('')
       const [editTarget, setEditTarget] = React.useState(null)
       const [editTitle, setEditTitle] = React.useState('')
       const [editContent, setEditContent] = React.useState('')
@@ -579,7 +581,12 @@ window.__ModuleLoader__.load({
         }
       }, [statusFilter, layerFilter, q])
 
-      React.useEffect(() => { load() }, [statusFilter, layerFilter])
+      React.useEffect(() => {
+        // 切换筛选等于换了一批条目，未提交的恢复输入不应跨批次残留。
+        setRestoreTarget(null)
+        setRestoreReason('')
+        load()
+      }, [statusFilter, layerFilter])
 
       React.useLayoutEffect(() => {
         scrollPanelToTop(rootRef.current)
@@ -710,6 +717,25 @@ window.__ModuleLoader__.load({
         setReviseTarget(null)
         setReviseContent('')
         setReviseReason('')
+      }
+
+      // RESTORE：与修正抽屉同构。失败时保留输入，只有成功才清空并刷新队列。
+      const submitRestore = async (entry) => {
+        if (busyId) return
+        const reason = restoreReason.trim()
+        if (!reason) { setError('恢复理由不能为空'); return }
+        setBusyId(entry.id)
+        setError('')
+        try {
+          await api('/restore', { method: 'POST', body: JSON.stringify({ id: entry.id, reason, confirm: true }) })
+          setRestoreTarget(null)
+          setRestoreReason('')
+          await load()
+        } catch (e) {
+          setError(`提议恢复失败：${String(e?.message ?? e)}`)
+        } finally {
+          setBusyId(null)
+        }
       }
 
       const totalCount = (counts.active || 0) + (counts.candidate || 0) + (counts.superseded || 0) + (counts.archived || 0) + (counts.invalid || 0)
@@ -1041,12 +1067,15 @@ window.__ModuleLoader__.load({
                     className: 'hl-btn sm',
                     disabled: isBusy,
                     onClick: () => {
-                      const answer = globalThis.prompt?.('填写恢复理由；恢复会生成新候选并重新审核。')
-                      if (typeof answer === 'string' && answer.trim()) {
-                        void runAction(r.id, '/restore', { id: r.id, reason: answer.trim() })
+                      if (restoreTarget === r.id) {
+                        setRestoreTarget(null)
+                        setRestoreReason('')
+                      } else {
+                        setRestoreTarget(r.id)
+                        setRestoreReason('')
                       }
                     },
-                  }, '提议恢复') : null)),
+                  }, restoreTarget === r.id ? '取消恢复' : '提议恢复') : null)),
 
               reviseTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
                 h('textarea', {
@@ -1072,6 +1101,32 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     className: 'hl-btn sm',
                     onClick: () => setReviseTarget(null),
+                  }, '取消'))) : null,
+
+              restoreTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
+                h('div', { className: 'hl-meta' },
+                  '恢复会新建一条待审核候选，不会把这条记忆直接改回已生效；仍需人工确认。'),
+                h('input', {
+                  className: 'hl-input',
+                  value: restoreReason,
+                  onChange: (e) => setRestoreReason(e.target.value),
+                  placeholder: '恢复理由（必填，如：原结论仍然成立，附新证据锚点）',
+                }),
+                h('div', { className: 'hl-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm primary',
+                    disabled: isBusy || !restoreReason.trim(),
+                    onClick: () => submitRestore(r),
+                  }, isBusy ? '提交中...' : '确认提议恢复'),
+                  h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => {
+                      setRestoreTarget(null)
+                      setRestoreReason('')
+                    },
                   }, '取消'))) : null,
 
               showDetail ? h('pre', { className: 'hl-detail' }, JSON.stringify({

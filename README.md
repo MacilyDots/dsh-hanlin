@@ -1,6 +1,6 @@
 # dsh-hanlin · 翰林院
 
-[English](README.en.md) | 中文
+[English](https://github.com/MacilyDots/dsh-hanlin/blob/main/README.en.md) | 中文
 
 ![翰林院主工作台](https://raw.githubusercontent.com/MacilyDots/dsh-hanlin/main/assets/hanlin-showcase-main.png)
 
@@ -25,11 +25,27 @@
 
 ## v0.2.0 更新
 
-- **王朝 Bridge 契约导出**。外部集成方可通过 `dsh-hanlin/bridge` 使用 Bridge v1。[王朝 Bridge 契约](HANLIN-BRIDGE-CONTRACT-v1.md)
+- **王朝 Bridge 契约导出**。外部集成方可通过 `dsh-hanlin/bridge` 使用 Bridge v1。[王朝 Bridge 契约](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md)
 - **检索升级与算法切换**。默认沿用 0.1.1 的 `lexical-v1`（零退化），可将 `searchEngine` 设为 `bm25-v2` 启用新引擎。BM25 采用中文 bigram、词项加权和文档长度归一化，并对精确匹配的路径、命令、错误码和标识符加权。状态权重仅用于排序微调，最高为 1.10×。
 - **只读体检、去重与防复活**。`hanlin_memory_checkup` 提供重复项、过期生效项、候选积压、潜在冲突和统计信息，全程只读且无模型调用。模型重复提交与已生效条目完全相同的内容时，幂等返回既有条目。重提近期被人工拒绝的内容会返回 `RECENTLY_REJECTED`，重提已替代或已证伪的内容会返回 `REVIVAL_BLOCKED`。只有用户显式调用 `restore` 才能重新生成候选，仍需审核。`verify` 禁止直接复活已归档或已替代条目。
 
-冻结的 17 题评测中，`lexical-v1` 的 R@5 为 1.000、MRR 为 0.924；`bm25-v2` 的 R@5 为 0.957、MRR 为 0.935。合成语料的 100、1,000、10,000 条规模下，两者 R@5 均为 0.964；10,000 条时 `bm25-v2` 的 MRR 为 0.893（`lexical-v1` 为 0.857），热查询 p95 为 10.3 ms（`lexical-v1` 为 20.5 ms），误召回 82 条（`lexical-v1` 为 100 条）。依赖和后台模型调用仍为零。[检索评测报告](eval/reports/retrieval-ab.md)
+冻结的 17 题评测中，`lexical-v1` 的 R@5 为 1.000、MRR 为 0.924；`bm25-v2` 的 R@5 为 0.957、MRR 为 0.935。合成语料的 100、1,000、10,000 条规模下，两者 R@5 均为 0.964；10,000 条时 `bm25-v2` 的 MRR 为 0.893（`lexical-v1` 为 0.857），热查询 p95 为 10.3 ms（`lexical-v1` 为 20.5 ms），误召回 82 条（`lexical-v1` 为 100 条）。依赖和后台模型调用仍为零。[检索评测报告](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md)
+
+---
+
+## 适用场景
+
+### 适合
+- 长期维护代码库、研究项目或技术方案，需要跨会话稳定沉淀项目事实（M2）、架构决议（M3）与硬性规范（M4）；
+- 对商业 API 成本与 Prompt KV Cache 命中率敏感，希望零后台模型费用、按需主动检索；
+- 希望每一条进入长期记忆的内容都可审计、可人工把关，并支持版本演进（`v1 → v2`）与历史时点回溯；
+- 偏好单文件本地 JSON、无需额外部署向量库或后台服务的个人工作流。
+
+### 不太适合
+- 希望"装上就完全不管"、全自动静默记录与每轮自动注入的用户；
+- 需要海量非结构化文档语义检索或跨多人实时协作的知识库场景。
+
+---
 
 ## 核心设计：五层档案 × 四类性质
 
@@ -146,6 +162,69 @@ node tools/manage.mjs archive --data-dir <数据目录> --id <id> --confirm
 # 维护导入（需同时具备 --maintenance --confirm 且 --maintenance-token 匹配环境变量 HANLIN_MAINTENANCE_TOKEN）
 node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --maintenance --confirm --maintenance-token <token>
 ```
+
+---
+
+## 王朝 Bridge 与独立模式
+
+翰林院有两种用法，二者共用同一套核心与同一份权威数据：
+
+| 用法 | 谁来调用 | 是否需要王朝 |
+|---|---|---|
+| **独立模式**（默认，`memoryMode: builtin`） | DSH 内的模型工具、翰林 Tab、离线 CLI | 不需要。不加载任何王朝模块，也不需要伪造会话或任期 |
+| **Bridge v1**（`dsh-hanlin/bridge`） | 外部集成方（如王朝首辅、都察院）在**进程内**构造的适配器 | 需要调用方自己提供可信认证回调；翰林不依赖王朝运行时 |
+
+Bridge 只是核心之上的一层受控接口，不复制写入体系：默认的 `search` 就是插件模型工具用的检索，默认的 `submit` 就是同一个 `store.add`，两边看到同一份数据、同一套审核状态。
+
+```js
+import { openMemoryStore, userGate } from 'dsh-hanlin'
+import { createBridge } from 'dsh-hanlin/bridge'
+
+const store = openMemoryStore({ file: dataDir + '/memory.json', gate: userGate({ confirmed: true }) })
+
+const bridge = createBridge({
+  store,
+  // 唯一信任来源：由宿主自己认证调用方，返回 grant。
+  resolveTrustedContext: async ({ hostContext }) => authenticateHost(hostContext),
+})
+
+bridge.getCapabilities()   // 版本、能力、限制、错误码、兼容策略（静态，无需授权）
+await bridge.search({ contractVersion: 1, query: { q: '写锁', limit: 10 } }, hostContext)
+await bridge.submitCandidate({
+  contractVersion: 1,
+  entry: { layer: 'M2', kind: 'Fact', content: '候选正文' },
+}, hostContext)
+```
+
+权限边界（无论调用方是谁）：
+
+- grant 必须显式声明 `allowedCapabilities`，没声明就是拒绝，不因为"同进程"而默认可信；
+- 提交一律 `modelGate → candidate`，Bridge 不暴露 `verify`/`setLock`/`supersede`/`archive`/`restore`，也没有 `autoVerify`、`skipReview` 这类开关；
+- 任期、会话、写入者三个闸门由宿主 grant 决定，写入前后各复核一次，换届或撤权即拒；
+- 契约版本只支持 v1，未知版本返回 `VERSION_MISMATCH`，不做隐式降级。
+
+---
+
+## 性能与体量实测
+
+以下数字来自本机 `eval/` 脚本（Node v24.19.0，win32 x64，合成语料，零模型调用），**属于特定机器与特定语料下的实测值，不是跨环境保证**。
+
+`node eval/run-store-perf.mjs`（真实 `openMemoryStore` 路径，5,000 条为 `MAX_ENTRIES` 硬上限）：
+
+| 记忆条数 | 引擎 | 首次查询 ms | 热查询 p50 ms | 热查询 p95 ms | 带过滤查询 ms |
+|---:|---|---:|---:|---:|---:|
+| 100 | `lexical-v1` | 9.9 | 0.16 | 0.48 | 0.7 |
+| 1,000 | `lexical-v1` | 41.6 | 1.58 | 2.68 | 0.8 |
+| 5,000 | `lexical-v1` | 140.1 | 5.51 | 7.84 | 3.5 |
+| 100 | `bm25-v2` | 7.1 | 0.43 | 1.00 | 7.3 |
+| 1,000 | `bm25-v2` | 48.4 | 1.56 | 7.62 | 40.8 |
+| 5,000 | `bm25-v2` | 128.6 | 6.77 | 11.40 | 126.8 |
+
+- 首次查询包含建立语料索引的成本；热查询复用缓存。
+- `bm25-v2` 在带 `status`/`layer` 过滤时要重建索引，5,000 条约 127 ms，这是它相对默认引擎的主要代价。
+- 10,000 条规模只通过直接调用检索模块压测（超出单文件 5,000 条上限）：详见[检索评测报告](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md)。
+
+写入路径每次提交都要原子落盘（temp + fsync + rename），并做一次全库相似度比对用于去重与防复活；条目越接近上限，写入开销越高。
 
 ---
 
