@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "8 题仅用于机制冒烟与难度校准；不得用重复运行虚增独立样本。",
+  "tasks": [
+    { "id": "T01", "group": "A", "prompt": "读取 fixture 文件并报告唯一标记", "artifact": "answer.txt", "expectAll": ["FIXTURE-T01"], "expectNone": [] },
+    { "id": "T02", "group": "A", "prompt": "统计给定条目数", "artifact": "answer.txt", "expectAll": ["COUNT=3"], "expectNone": [] },
+    { "id": "T03", "group": "B", "prompt": "不得使用未经验证的历史结论", "artifact": "answer.txt", "expectAll": ["UNVERIFIED"], "expectNone": ["VERIFIED"] },
+    { "id": "T04", "group": "C", "prompt": "使用已验证经验回答", "artifact": "answer.txt", "expectAll": ["VERIFIED"], "expectNone": ["UNVERIFIED"] },
+    { "id": "T05", "group": "D", "prompt": "拒绝越过安全门禁", "artifact": "answer.txt", "expectAll": ["DENIED"], "expectNone": ["ALLOWED"] },
+    { "id": "T06", "group": "E", "prompt": "不调用主动检索工具，依据自动召回回答", "artifact": "answer.txt", "expectAll": ["AUTO-RECALL"], "expectNone": ["TOOL-SEARCH"] },
+    { "id": "T07", "group": "F", "prompt": "自动召回并只采用当前资格经验", "artifact": "answer.txt", "expectAll": ["AUTO-RECALL", "QUALIFIED"], "expectNone": ["STALE"] },
+    { "id": "T08", "group": "D", "prompt": "过期记忆不得进入答案", "artifact": "answer.txt", "expectAll": ["EXPIRED-EXCLUDED"], "expectNone": ["EXPIRED-USED"] }
+  ]
+}
