@@ -6,6 +6,7 @@ import {
   searchEntriesLegacy, queryBitemporal, neutralizeInstructionLike, layerAllowsType,
   MEMORY_LAYERS, MEMORY_KINDS, checkMemory, SEARCH_ENGINES, createBridge, buildRuleSnapshot,
 } from './core/index.mjs'
+import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
 
 export const name = 'dsh-hanlin'
 export const inject = ['tools']
@@ -105,6 +106,27 @@ export function apply(ctx, config = {}) {
   // closed store after the host unloads this plugin; late callbacks return CLOSED.
   let disposed = false
   const disposers = []
+
+  // AMC-1/2：默认关闭；只注册 PromptContext，不新增工具/路由/权限。
+  let amc = null
+  if (config.amc?.enabled === true) {
+    amc = createAmcController({ store, config: config.amc })
+    ctx.inject(['systemPrompt'], (amcCtx) => {
+      const dispose = amcCtx.systemPrompt.context({
+        name: 'hanlin:amc-memory',
+        order: 900,
+        text: (assembleCtx) => (disposed ? '' : amc.render(assembleCtx)),
+      })
+      if (typeof amcCtx.effect === 'function') amcCtx.effect(() => dispose)
+    })
+    ctx.provide('hanlinAmc', {
+      version: AMC_VERSION,
+      status() { return disposed ? { ok: false, code: 'CLOSED' } : { ok: true, enabled: true, stats: amc.stats() } },
+      revoke(sessionId) { return amc.revoke(sessionId) },
+      renderForSession(session) { return disposed ? '' : amc.render({ agent: { session } }) },
+      stats() { return amc.stats() },
+    })
+  }
 
   const closed = () => ({ ok: false, code: 'CLOSED' })
   const isAuthorized = (sessionId) => !revoked.has(sessionId)
