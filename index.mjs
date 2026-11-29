@@ -19,6 +19,7 @@ import {
 } from './core/vpe-index.mjs'
 
 export const name = 'dsh-hanlin'
+export const version = '0.3.0-rc.1'
 export const inject = ['tools']
 
 const OUT_DEF = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
@@ -172,6 +173,7 @@ export function apply(ctx, config = {}) {
     }
     ctx.provide('hanlinAmc', {
       version: AMC_VERSION,
+      pluginVersion: '0.3.0-rc.1',
       status() {
         return disposed ? { ok: false, code: 'CLOSED' } : {
           ok: true, enabled: true, stats: amc.stats(),
@@ -386,6 +388,7 @@ export function apply(ctx, config = {}) {
   })
   const service = {
     owner: 'hanlin',
+    version: '0.3.0-rc.1',
     bridge,
     getRuleSnapshot(trusted = {}) {
       if (disposed) return closed()
