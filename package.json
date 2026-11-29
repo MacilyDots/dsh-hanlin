@@ -1,6 +1,6 @@
 {
   "name": "dsh-hanlin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "type": "module",
   "description": "Independent, human-governed memory plugin for DeepSeek Harness (DSH).",
@@ -17,7 +17,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/MacilyDots/dsh-hanlin.git"
+    "url": "git+https://github.com/MacilyDots/dsh-hanlin.git"
   },
   "homepage": "https://github.com/MacilyDots/dsh-hanlin#readme",
   "bugs": {
@@ -29,7 +29,9 @@
   "exports": {
     ".": "./index.mjs",
     "./client": "./client.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "index.mjs",
@@ -40,7 +42,9 @@
     "locale/*.json",
     "README.md",
     "LICENSE",
-    "assets/*"
+    "assets/*",
+    "icon.svg",
+    "README.en.md"
   ],
   "dsh": {
     "bundle": {

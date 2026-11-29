@@ -45,10 +45,43 @@ function trustedUser(trusted) {
   })
 }
 
+function resolveDataDir(config) {
+  const explicit = typeof config.dataDir === 'string' ? config.dataDir.trim() : ''
+  if (explicit) {
+    if (!path.isAbsolute(explicit)) throw new Error('dsh-hanlin: dataDir 必须是绝对路径')
+    return path.resolve(explicit)
+  }
+  const profileDir = typeof process.env.DSH_PROFILE_DIR === 'string' ? process.env.DSH_PROFILE_DIR.trim() : ''
+  if (!profileDir) {
+    throw new Error('dsh-hanlin: 未配置 dataDir，且当前宿主没有 DSH_PROFILE_DIR；请显式配置 dataDir')
+  }
+  return path.join(path.resolve(profileDir), 'hanlin-data')
+}
+
+function prepareDataDir(dataDir) {
+  try {
+    fs.mkdirSync(dataDir, { recursive: true })
+  } catch (e) {
+    const code = e?.code ? `（${e.code}）` : ''
+    throw new Error(`dsh-hanlin: 无法创建数据目录 ${dataDir}${code}：${String(e?.message ?? e)}`)
+  }
+  let stat
+  try {
+    stat = fs.statSync(dataDir)
+  } catch (e) {
+    throw new Error(`dsh-hanlin: 无法读取数据目录 ${dataDir}：${String(e?.message ?? e)}`)
+  }
+  if (!stat.isDirectory()) throw new Error(`dsh-hanlin: 数据目录不是文件夹：${dataDir}`)
+  const memoryFile = path.join(dataDir, 'memory.json')
+  if (fs.existsSync(memoryFile) && fs.statSync(memoryFile).isDirectory()) {
+    throw new Error(`dsh-hanlin: memory.json 是文件夹，无法作为记忆文件：${memoryFile}`)
+  }
+}
+
 export function apply(ctx, config = {}) {
-  if (typeof config.dataDir !== 'string' || !config.dataDir) throw new Error('dsh-hanlin: dataDir 必须显式配置')
-  const dataDir = path.resolve(config.dataDir)
-  fs.mkdirSync(dataDir, { recursive: true })
+  const uiEnabled = config.uiEnabled !== false
+  const dataDir = resolveDataDir(config)
+  prepareDataDir(dataDir)
   const scope = createProjectScope(Array.isArray(config.projectRoots) ? config.projectRoots : [])
   const store = openMemoryStore({
     file: path.join(dataDir, 'memory.json'),
@@ -68,7 +101,7 @@ export function apply(ctx, config = {}) {
     serviceId: `hanlin:${dataDir}`,
     status() {
       if (disposed) return closed()
-      return { ok: true, ...store.snapshot(), uiEnabled: config.uiEnabled === true, mode: config.memoryMode ?? 'builtin' }
+      return { ok: true, ...store.snapshot(), uiEnabled, mode: config.memoryMode ?? 'builtin' }
     },
     list(trusted = {}, query = {}) {
       if (disposed) return closed()
@@ -254,6 +287,7 @@ export function apply(ctx, config = {}) {
   disposers.push(ctx.tools.register(submitTool))
 
   const registerRoutes = (connection) => {
+    if (!uiEnabled) return
     const fetchSvc = connection?.fetch
     if (!fetchSvc || typeof fetchSvc.register !== 'function') return
     const json = (payload, status = 200) => new Response(JSON.stringify(payload), {

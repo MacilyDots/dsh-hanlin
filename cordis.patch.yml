@@ -1,10 +1,10 @@
 # 发布模板：不要在仓库里写作者本机路径。
-# 安装后必须在 profile 的 cordis.patch.yml 中覆盖 config（见 README）；空 dataDir 会 fail fast。
+# dataDir 留空时，插件使用当前 profile 的 DSH_PROFILE_DIR/hanlin-data；显式配置优先。
 - insert:
     - id: dsh-hanlin
       name: dsh-hanlin
       config:
         dataDir: ''
         projectRoots: []
-        uiEnabled: false
+        uiEnabled: true
         memoryMode: builtin

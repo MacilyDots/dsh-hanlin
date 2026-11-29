@@ -1,7 +1,6 @@
-# dsh-hanlin 发布操作单
+# dsh-hanlin v0.1.1 发布操作单
 
-本目录是独立发布源，当前**没有远端、没有执行 push、没有执行 npm publish**。
-上传 GitHub 与发布 npm 都必须等用户明确下令。
+本目录是 `v0.1.1` 候选分支，基于已发布 `v0.1.0`（`b85dbff`）。当前**没有推送、没有发布 npm**；是否发布由所有者决定。
 
 ## 0. 发布前检查
 
@@ -22,17 +21,16 @@ pwsh -File <path-to-publish-audit.ps1> -RepoPath .
 
 退出码必须为 `0`；有命中就停，不要推。
 
-## 1. 建私有 GitHub 仓库
+## 1. 推送候选分支
+
+现有仓库已经是 `MacilyDots/dsh-hanlin`，不要重新 `gh repo create`：
 
 ```powershell
-git init -b main
-git add -A
-git commit -m "dsh-hanlin v0.1.0"
-gh repo create dsh-hanlin --private --source . --remote origin --push `
-  --description "Independent, human-governed memory plugin for DeepSeek Harness (DSH): M0-M4 layered archive, bitemporal queries, on-demand retrieval, zero background LLM cost."
+git push -u origin v0.1.1
+gh pr create --base main --head v0.1.1 --title "dsh-hanlin v0.1.1" --body-file RELEASE-NOTES.md
 ```
 
-## 2. 克隆回复核
+## 2. 合并后克隆复核
 
 ```powershell
 gh repo clone MacilyDots/dsh-hanlin <temp-clone-dir>
@@ -43,20 +41,20 @@ pwsh -File <path-to-publish-audit.ps1> -RepoPath .
 npm pack --dry-run
 ```
 
-必须满足：文件数、`index.mjs` / `client.js` / `package.json` / `cordis.patch.yml` 哈希一致；审计退出码 0；包清单包含 `LICENSE` 与 `assets/`。
+必须满足：文件数、`index.mjs` / `client.js` / `package.json` / `cordis.patch.yml` 哈希一致；审计退出码 0；包清单包含 `LICENSE`、`README.en.md`、`icon.svg` 与 `assets/`。
 
-## 3. 转公开
+## 3. 仓库可见性
+
+仓库已经是 public；若被临时改为 private，先恢复：
 
 ```powershell
 gh repo edit MacilyDots/dsh-hanlin --visibility public --accept-visibility-change-consequences
 gh repo view MacilyDots/dsh-hanlin --json visibility,url
 ```
 
-公开后再跑一次审计与克隆复核。
-
 ## 4. 发布 npm
 
-GitHub 公开且复核通过后：
+GitHub 合并与复核通过后：
 
 ```powershell
 npm login
@@ -72,9 +70,12 @@ client.js
 cordis.patch.yml
 core/*.mjs
 tools/*.mjs
-locale/*.json
+locale/zh.json
+locale/en.json
 README.md
+README.en.md
 LICENSE
+icon.svg
 assets/hanlin-showcase-main.png
 assets/hanlin-showcase-review.png
 ```
@@ -82,9 +83,9 @@ assets/hanlin-showcase-review.png
 ## 5. 打 tag 与 Release
 
 ```powershell
-git tag -a v0.1.0 -m "dsh-hanlin v0.1.0"
-git push origin v0.1.0
-gh release create v0.1.0 --title "dsh-hanlin v0.1.0" --notes-file RELEASE-NOTES.md
+git tag -a v0.1.1 -m "dsh-hanlin v0.1.1"
+git push origin v0.1.1
+gh release create v0.1.1 --title "dsh-hanlin v0.1.1" --notes-file RELEASE-NOTES.md
 ```
 
 ## GitHub About
@@ -105,6 +106,6 @@ deepseek-harness dsh-plugin cordis-plugin ai-memory bitemporal local-first knowl
 
 ## 注意
 
-- `npm` 名称 `dsh-hanlin` 当前未被占用（已查 registry，404）。
-- 若 GitHub 仓库名不是 `dsh-hanlin`，同步修改 `package.json` 的 `repository` / `homepage` / `bugs` 和 README 的图片 URL。
-- `cordis.patch.yml` 故意使用空 `dataDir`，安装后必须由 profile 覆盖；不要把它改回本机绝对路径。
+- 本包版本为 `0.1.1`；不要覆盖已发布的 `0.1.0`。
+- `cordis.patch.yml` 的 `dataDir` 故意留空：默认使用 `DSH_PROFILE_DIR/hanlin-data`，显式配置优先。
+- 现有 profile 若写死 `uiEnabled: false`，升级后 UI 会按设计关闭；需要 UI 时改为 `true` 并重启 DSH。

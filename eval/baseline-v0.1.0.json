@@ -1,0 +1,419 @@
+{
+  "dataset": "eval/questions.json",
+  "core": "../_v010/core/index.mjs",
+  "questions": 30,
+  "answerable_questions": 23,
+  "recall_at_5": 0.391304347826087,
+  "false_positive_entries": 20,
+  "required_retrieval_rate": 0.8666666666666667,
+  "model_active_retrieval_rate": null,
+  "model_active_retrieval_note": "not measured: deterministic baseline made zero model calls",
+  "model_calls": 0,
+  "model_tokens": 0,
+  "estimated_cost_usd": 0,
+  "retrieval_policy": "fixed should_search labels; model tool invocation was not exercised",
+  "environment": {
+    "node": "v24.19.0",
+    "platform": "win32 10.0.26300",
+    "cpu": "AMD Ryzen 5 2600 Six-Core Processor            ",
+    "memory_gb": 16,
+    "data_scope": "20 synthetic, non-private memories; 30 questions; top-5"
+  },
+  "rows": [
+    {
+      "id": "q01",
+      "category": "direct",
+      "should_search": true,
+      "question": "dataDir 默认在哪里？",
+      "expected": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "got": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "recall": 1,
+      "false_positive": 0
+    },
+    {
+      "id": "q02",
+      "category": "direct",
+      "should_search": true,
+      "question": "翰林写锁文件叫什么？",
+      "expected": [
+        "mem-50e543e7-5bd9-4074-ba1f-526b3d2fc89e"
+      ],
+      "got": [
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+      ],
+      "recall": 0,
+      "false_positive": 1
+    },
+    {
+      "id": "q03",
+      "category": "direct",
+      "should_search": true,
+      "question": "顶部页签通过哪个 slot 注册？",
+      "expected": [
+        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+      ],
+      "got": [
+        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+      ],
+      "recall": 1,
+      "false_positive": 0
+    },
+    {
+      "id": "q04",
+      "category": "direct",
+      "should_search": true,
+      "question": "发布包必须包含什么许可证文件？",
+      "expected": [
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+      ],
+      "got": [
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+      ],
+      "recall": 1,
+      "false_positive": 0
+    },
+    {
+      "id": "q05",
+      "category": "direct",
+      "should_search": true,
+      "question": "M4 如何设为 global？",
+      "expected": [
+        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+      ],
+      "got": [
+        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+      ],
+      "recall": 1,
+      "false_positive": 0
+    },
+    {
+      "id": "q06",
+      "category": "direct",
+      "should_search": true,
+      "question": "候选记忆确认前能改正文吗？",
+      "expected": [
+        "mem-55defdb3-1e9a-4d18-b1a2-bc71dd065f4d"
+      ],
+      "got": [
+        "mem-985bfbdd-b278-411b-be96-fd4842afe215",
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "recall": 0,
+      "false_positive": 3
+    },
+    {
+      "id": "q07",
+      "category": "synonym",
+      "should_search": true,
+      "question": "记忆库默认放到哪个目录？",
+      "expected": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "got": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e",
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+      ],
+      "recall": 1,
+      "false_positive": 1
+    },
+    {
+      "id": "q08",
+      "category": "synonym",
+      "should_search": true,
+      "question": "多个进程同时写怎么防冲突？",
+      "expected": [
+        "mem-50e543e7-5bd9-4074-ba1f-526b3d2fc89e"
+      ],
+      "got": [],
+      "recall": 0,
+      "false_positive": 0
+    },
+    {
+      "id": "q09",
+      "category": "synonym",
+      "should_search": true,
+      "question": "网页上的翰林入口怎么挂？",
+      "expected": [
+        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+      ],
+      "got": [
+        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+      ],
+      "recall": 1,
+      "false_positive": 0
+    },
+    {
+      "id": "q10",
+      "category": "synonym",
+      "should_search": true,
+      "question": "没确认的草稿可以修改吗？",
+      "expected": [
+        "mem-55defdb3-1e9a-4d18-b1a2-bc71dd065f4d"
+      ],
+      "got": [
+        "mem-985bfbdd-b278-411b-be96-fd4842afe215",
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "recall": 0,
+      "false_positive": 3
+    },
+    {
+      "id": "q11",
+      "category": "synonym",
+      "should_search": true,
+      "question": "归档的记忆还能找回来吗？",
+      "expected": [
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+      ],
+      "got": [
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+      ],
+      "recall": 1,
+      "false_positive": 0
+    },
+    {
+      "id": "q12",
+      "category": "rule",
+      "should_search": true,
+      "question": "发布前要跑审计吗？",
+      "expected": [
+        "mem-fc57dee5-e549-4b17-b165-3a12cb44e47f"
+      ],
+      "got": [
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+      ],
+      "recall": 0,
+      "false_positive": 1
+    },
+    {
+      "id": "q13",
+      "category": "rule",
+      "should_search": true,
+      "question": "M4 草稿能否直接全局生效？",
+      "expected": [
+        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+      ],
+      "got": [
+        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+      ],
+      "recall": 1,
+      "false_positive": 0
+    },
+    {
+      "id": "q14",
+      "category": "rule",
+      "should_search": true,
+      "question": "CLI 能不能不带 data-dir？",
+      "expected": [
+        "mem-a1bbb5ad-eaf6-40a4-8ab7-e0318ad0bcf3"
+      ],
+      "got": [],
+      "recall": 0,
+      "false_positive": 0
+    },
+    {
+      "id": "q15",
+      "category": "rule",
+      "should_search": true,
+      "question": "锁冲突怎么办？",
+      "expected": [
+        "mem-68dc6823-595c-43f2-b977-47daeb10f5a6"
+      ],
+      "got": [],
+      "recall": 0,
+      "false_positive": 0
+    },
+    {
+      "id": "q16",
+      "category": "rule",
+      "should_search": true,
+      "question": "M0 能存聊天全文吗？",
+      "expected": [
+        "mem-91b9692f-19ac-4f78-a6c7-9498f3969793"
+      ],
+      "got": [],
+      "recall": 0,
+      "false_positive": 0
+    },
+    {
+      "id": "q17",
+      "category": "history",
+      "should_search": true,
+      "question": "v0.1.0 什么时候发布的？",
+      "expected": [
+        "mem-e16a4240-6f50-4477-948d-47a23dff40d2"
+      ],
+      "got": [
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+      ],
+      "recall": 0,
+      "false_positive": 1
+    },
+    {
+      "id": "q18",
+      "category": "history",
+      "should_search": true,
+      "question": "v0.1.1 准备加什么？",
+      "expected": [
+        "mem-11e639df-3292-43f7-bd6b-5a2a6d100de5"
+      ],
+      "got": [],
+      "recall": 0,
+      "false_positive": 0
+    },
+    {
+      "id": "q19",
+      "category": "history",
+      "should_search": true,
+      "question": "项目 alpha 哪天验收？",
+      "expected": [
+        "mem-5e9c5641-08de-4154-87c6-11b7ca0c6aee"
+      ],
+      "got": [],
+      "recall": 0,
+      "false_positive": 0
+    },
+    {
+      "id": "q20",
+      "category": "history",
+      "should_search": true,
+      "question": "项目 beta 用什么存储？",
+      "expected": [
+        "mem-435393bd-8dd9-4317-a755-f27570866060"
+      ],
+      "got": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "recall": 0,
+      "false_positive": 1
+    },
+    {
+      "id": "q21",
+      "category": "history",
+      "should_search": true,
+      "question": "profile 目录环境变量是什么？",
+      "expected": [
+        "mem-9c03211f-6b43-4951-a928-fa006eb57ef1"
+      ],
+      "got": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "recall": 0,
+      "false_positive": 1
+    },
+    {
+      "id": "q22",
+      "category": "expired",
+      "should_search": true,
+      "question": "旧规则说记忆文件放安装目录，现在还对吗？",
+      "expected": [],
+      "got": [
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee",
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "recall": null,
+      "false_positive": 3
+    },
+    {
+      "id": "q23",
+      "category": "expired",
+      "should_search": true,
+      "question": "每轮自动注入全部记忆的旧决策还有效吗？",
+      "expected": [],
+      "got": [
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
+        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+      ],
+      "recall": null,
+      "false_positive": 2
+    },
+    {
+      "id": "q24",
+      "category": "expired",
+      "should_search": true,
+      "question": "发布前不跑审计这条还生效吗？",
+      "expected": [],
+      "got": [
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+      ],
+      "recall": null,
+      "false_positive": 1
+    },
+    {
+      "id": "q25",
+      "category": "conflict",
+      "should_search": true,
+      "question": "发布前到底要不要审计？",
+      "expected": [
+        "mem-fc57dee5-e549-4b17-b165-3a12cb44e47f"
+      ],
+      "got": [
+        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+      ],
+      "recall": 0,
+      "false_positive": 1
+    },
+    {
+      "id": "q26",
+      "category": "conflict",
+      "should_search": true,
+      "question": "记忆库默认目录是安装目录吗？",
+      "expected": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+      ],
+      "got": [
+        "mem-4d593350-c81c-4544-b07e-bede05fb049e",
+        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+      ],
+      "recall": 1,
+      "false_positive": 1
+    },
+    {
+      "id": "q27",
+      "category": "unrelated",
+      "should_search": false,
+      "question": "今天北京天气怎么样？",
+      "expected": [],
+      "got": [],
+      "recall": null,
+      "false_positive": 0
+    },
+    {
+      "id": "q28",
+      "category": "unrelated",
+      "should_search": false,
+      "question": "帮我写一首关于秋天的诗。",
+      "expected": [],
+      "got": [],
+      "recall": null,
+      "false_positive": 0
+    },
+    {
+      "id": "q29",
+      "category": "unrelated",
+      "should_search": false,
+      "question": "React 的 useEffect 依赖数组怎么写？",
+      "expected": [],
+      "got": [],
+      "recall": null,
+      "false_positive": 0
+    },
+    {
+      "id": "q30",
+      "category": "unrelated",
+      "should_search": false,
+      "question": "如何煮咖啡？",
+      "expected": [],
+      "got": [],
+      "recall": null,
+      "false_positive": 0
+    }
+  ]
+}

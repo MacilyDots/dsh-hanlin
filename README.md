@@ -1,5 +1,7 @@
 # dsh-hanlin · 翰林院
 
+[English](README.en.md) | 中文
+
 ![翰林院主工作台](https://raw.githubusercontent.com/MacilyDots/dsh-hanlin/main/assets/hanlin-showcase-main.png)
 
 *宣传图为按实机 CSS 渲染的脱敏演示界面，不是运行截图。*
@@ -84,18 +86,19 @@
     - id: dsh-hanlin
       name: dsh-hanlin
       config:
-        dataDir: '<你的记忆数据目录绝对路径>'
-        projectRoots:
-          - root: '<你的项目根目录绝对路径>'
-            projectId: '<稳定项目 ID>'
-        uiEnabled: false
+        dataDir: ''   # 留空 = 当前 profile 的 DSH_PROFILE_DIR/hanlin-data
+        projectRoots: []
+        uiEnabled: true
         memoryMode: builtin
 ```
 
+`dataDir` 留空时按 profile 隔离，不回退到 `cwd`、生产记忆目录或其他 profile。显式配置的已有目录会继续使用原有 `memory.json`，升级不会静默迁移数据。
+
 | 配置项 | 必填 | 说明 |
 |---|---|---|
-| `dataDir` | 是 | 权威记忆库 `memory.json` 与锁文件所在目录的绝对路径（不提供默认生产路径，防止误写）。 |
+| `dataDir` | 否 | 权威记忆库 `memory.json` 与锁文件所在目录的绝对路径；留空使用当前 profile 的 `hanlin-data`。显式配置优先。 |
 | `projectRoots` | 否 | 显式登记的项目根目录与 `projectId` 映射，按最长前缀匹配；未登记目录各自按 `cwd:<规范化路径>` 隔离，Git 根目录不会自动扩权。 |
+| `uiEnabled` | 否 | 默认 `true`；显式 `false` 时不注册管理 API，客户端页签只显示停用说明，核心记忆工具仍可用。 |
 | `memoryMode` | 否 | `builtin`（独立运行，默认）或 `hanlin-service`（由外部集成方经服务接口访问）。 |
 
 ---
@@ -107,7 +110,7 @@
 - `hanlin_memory_submit`：以 1–3 句高密度格式提交候选记忆（保留路径、命令、参数、错误码等硬锚点），自动或手动指定 `layer` 与 `kind`。
 
 ### 离线管理 CLI（DSH 停机维护 / 导入 / 恢复时使用）
-由于采用跨进程唯一写者锁，**DSH 运行期间请直接使用顶部「翰林」Tab 进行在线管理**；仅在 DSH 停机维护时使用 `tools/manage.mjs`：
+由于采用跨进程唯一写者锁，**DSH 运行期间请直接使用顶部「翰林」Tab 进行在线管理**；仅在 DSH 停机维护时使用 `tools/manage.mjs`。CLI 不会默认使用 `cwd`，必须显式传入 `--data-dir`；若提示 `LOCK_HELD`，说明宿主仍持有写锁，请改用翰林 UI 或完全退出 DSH 后重试。
 
 ```powershell
 # 查看状态与列表

@@ -1,13 +1,21 @@
-# dsh-hanlin v0.1.0
+# dsh-hanlin v0.1.1
 
 面向 DeepSeek Harness（DSH）的独立、人审权威记忆插件。
 
-- 五层档案：M0 底档 / M1 随记 / M2 实录 / M3 决议 / M4 律令。
-- 四类内容性质：事实 / 决策 / 主张 / 假设；M4 固定为规则。
-- AI 只能提交候选，用户确认后生效；锁定、版本化替代、归档留痕。
-- 双时态检索、按需检索、零后台模型调用。
-- 单文件 JSON、跨进程唯一写者、COW 原子落盘。
-- DSH 顶部「翰林」工作台：候选编辑、批量确认、响应式卡片网格。
-- MIT License。
+## 本版变化
 
-安装前请阅读 README 的配置段；`dataDir` 必须由目标 profile 显式提供。
+- 首次启动不再强制手写 `dataDir`：留空时按 profile 使用 `DSH_PROFILE_DIR/hanlin-data`，不回退 `cwd` 或生产目录。
+- 显式 `dataDir` 优先；已有 `memory.json` 原样使用，升级不静默迁移。
+- `uiEnabled` 与真实行为一致：关闭时不注册管理 API，页面显示停用说明；核心记忆工具照常工作。
+- CLI 必须显式传 `--data-dir`；`LOCK_HELD` 给出“使用翰林 UI 或完全退出 DSH”的提示。
+- 补充英文 README、`locale/en.json` 与图标。
+
+## 兼容性
+
+- 0.1.0 的 `memory.json` 结构未变；显式目录直接沿用。
+- 零外部依赖、零后台模型调用、单文件持久化与双时态设计不变。
+- 未引入 aliases、自动注入或向量检索。
+
+## 安装
+
+见 README；`uiEnabled` 默认 `true`，`dataDir` 可留空。

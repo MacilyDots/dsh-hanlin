@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="翰林院">
+  <rect width="128" height="128" rx="26" fill="#f7f3eb"/>
+  <rect x="18" y="18" width="92" height="92" rx="18" fill="#b03a2e"/>
+  <path d="M38 42h52M38 58h52M38 74h32" fill="none" stroke="#fffdf8" stroke-width="7" stroke-linecap="round"/>
+  <path d="M82 72v22M71 83h22" fill="none" stroke="#fffdf8" stroke-width="7" stroke-linecap="round"/>
+</svg>

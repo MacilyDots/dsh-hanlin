@@ -1,4 +1,8 @@
 {
+  "meta": {
+    "title": "翰林院",
+    "description": "面向 DSH 的独立权威记忆：五层档案、双时态检索、人审生效、零后台模型调用。"
+  },
   "hanlin.title": "翰林院记忆",
   "hanlin.search": "搜索记忆",
   "hanlin.refresh": "刷新",

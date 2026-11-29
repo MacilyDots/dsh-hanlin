@@ -1,0 +1,12 @@
+{
+  "meta": {
+    "title": "Hanlin memory",
+    "description": "Independent, human-governed memory for DSH: M0-M4 archive, bitemporal queries, user approval, zero background model calls."
+  },
+  "hanlin.title": "Hanlin memory",
+  "hanlin.search": "Search memory",
+  "hanlin.refresh": "Refresh",
+  "hanlin.confirm": "Confirm",
+  "hanlin.lock": "Lock",
+  "hanlin.archive": "Archive"
+}
