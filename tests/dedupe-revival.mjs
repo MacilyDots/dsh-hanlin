@@ -51,7 +51,7 @@ try {
   const rejected = addModel('The fallback deployment uses signed artifacts and needs two reviewers before production.', { kind: 'session_ref', sessionId: 's1', seq: 3 })
   const reject = store.verify(rejected.entry.id, { gate: user, reject: true, reason: 'evidence insufficient' })
   eq(reject.ok, true, 'user rejects a candidate')
-  eq(reject.entry.status, 'archived', 'rejected candidate leaves the active pool')
+  eq(reject.entry.status, 'invalid', 'rejected candidate leaves the active and archive pools')
   eq(reject.entry.approval, 'Rejected', 'rejection is persisted on the entry')
   eq(store.verify(rejected.entry.id, { gate: user, reject: true }).duplicate, true, 'rejection is idempotent')
   const retry = addModel('The fallback deployment uses signed artifacts and needs two reviewers before production.', { kind: 'session_ref', sessionId: 's1', seq: 3 })

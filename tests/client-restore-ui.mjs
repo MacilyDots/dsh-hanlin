@@ -182,7 +182,7 @@ assert.equal(typeof Component, 'function', 'apply 应注册对话页签组件')
 const archivedRow = {
   id: 'mem-archived-1', layer: 'M2', kind: 'Fact', type: 'Fact', status: 'archived', lifecycle: 'Archived',
   title: '旧结论', content: '旧结论：缓存命中率不影响检索质量。', verification: 'Unverified', verified: 'unverified',
-  locked: false, approval: 'Rejected', approvedBy: null, scope: 'project', projectId: 'project-alpha',
+  locked: false, approval: 'Pending', approvedBy: null, scope: 'project', projectId: 'project-alpha',
   version: 1, validAt: 1, invalidAt: 2, createdAt: 1, updatedAt: 3, archivedAt: 3, expiredAt: 3,
 }
 const backend = makeBackend([archivedRow])
