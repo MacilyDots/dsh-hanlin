@@ -107,15 +107,33 @@ export function apply(ctx, config = {}) {
   let disposed = false
   const disposers = []
 
-  // AMC-1/2：默认关闭；只注册 PromptContext，不新增工具/路由/权限。
+  const closed = () => ({ ok: false, code: 'CLOSED' })
+  const isAuthorized = (sessionId) => !revoked.has(sessionId)
+    && !(typeof config.revocationFile === 'string' && config.revocationFile && fs.existsSync(config.revocationFile))
+
+  // AMC-1/2-R1：默认关闭；只注册 PromptContext，不新增工具/路由/权限。
+  // 授权统一走主插件 isAuthorized；缺失或异常一律 fail-closed。
   let amc = null
   if (config.amc?.enabled === true) {
-    amc = createAmcController({ store, config: { ...config.amc, projectIdFor: (cwd) => scope.projectIdFor(cwd) } })
+    amc = createAmcController({
+      store,
+      config: { ...config.amc, projectIdFor: (cwd) => scope.projectIdFor(cwd), ledgerKey: dataDir },
+      authorize: (sessionId) => {
+        try {
+          return !disposed && typeof sessionId === 'string' && sessionId.length > 0 && isAuthorized(sessionId)
+        } catch {
+          return false
+        }
+      },
+    })
     ctx.inject(['systemPrompt'], (amcCtx) => {
       const dispose = amcCtx.systemPrompt.context({
         name: 'hanlin:amc-memory',
         order: 900,
-        text: (assembleCtx) => (disposed ? '' : amc.render(assembleCtx)),
+        text: (assembleCtx) => {
+          if (disposed) return ''
+          try { return amc.render(assembleCtx) } catch { return '' }
+        },
       })
       if (typeof amcCtx.effect === 'function') amcCtx.effect(() => dispose)
     })
@@ -127,10 +145,6 @@ export function apply(ctx, config = {}) {
       stats() { return amc.stats() },
     })
   }
-
-  const closed = () => ({ ok: false, code: 'CLOSED' })
-  const isAuthorized = (sessionId) => !revoked.has(sessionId)
-    && !(typeof config.revocationFile === 'string' && config.revocationFile && fs.existsSync(config.revocationFile))
   const bridge = createBridge({
     store,
     search: retrieve,

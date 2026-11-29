@@ -68,7 +68,7 @@ const add = (store, input) => {
   const store = openMemoryStore({ file: path.join(dir, 'memory.json'), gate: userGate() })
   add(store, { layer: 'M4', kind: 'Rule', content: '发布前必须跑发布审计。' })
   add(store, { layer: 'M2', kind: 'Fact', content: '翰林院写锁文件是 memory.json.lock。' })
-  const controller = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now })
+  const controller = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now, authorize: () => true })
   const a = controller.render({ agent: { session } })
   const b = controller.render({ agent: { session } })
   assert.equal(a, b)
@@ -84,7 +84,7 @@ const add = (store, input) => {
   const dir = tmp('budget')
   const store = openMemoryStore({ file: path.join(dir, 'memory.json'), gate: userGate() })
   add(store, { layer: 'M4', kind: 'Rule', content: '发布前必须跑发布审计。' })
-  const controller = createAmcController({ store, config: { enabled: true, projectId: 'p1', cumulativeBudget: 0 }, now: () => now })
+  const controller = createAmcController({ store, config: { enabled: true, projectId: 'p1', cumulativeBudget: 0 }, now: () => now, authorize: () => true })
   controller.render({ agent: { session } })
   assert.equal(controller.stats().budgetBlocked, 1)
   store.close()
@@ -134,3 +134,4 @@ const add = (store, input) => {
 }
 
 console.log(JSON.stringify({ test: 'amc-context', status: 'PASS' }))
+

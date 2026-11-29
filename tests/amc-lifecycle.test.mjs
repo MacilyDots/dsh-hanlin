@@ -29,7 +29,7 @@ const session = (id, text = '发布审计 锁文件') => ({
   const store = openMemoryStore({ file: path.join(dir, 'memory.json'), gate: userGate() })
   mk(store, '发布前必须跑发布审计。', { layer: 'M4', kind: 'Rule' })
   mk(store, '翰林院写锁文件是 memory.json.lock。')
-  const c = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now })
+  const c = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now, authorize: () => true })
   const s1 = session('s1'); const s2 = session('s2')
   const a1 = c.render({ agent: { session: s1 } })
   const a2 = c.render({ agent: { session: s1 } })
@@ -49,7 +49,7 @@ const session = (id, text = '发布审计 锁文件') => ({
   const dir = tmp('change')
   const store = openMemoryStore({ file: path.join(dir, 'memory.json'), gate: userGate() })
   mk(store, '发布前必须跑发布审计。', { layer: 'M4', kind: 'Rule' })
-  const c = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now })
+  const c = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now, authorize: () => true })
   const before = c.render({ agent: { session: session('s1') } })
   mk(store, '新增事实：锁文件需要备份。')
   const after = c.render({ agent: { session: session('s1') } })
@@ -62,7 +62,7 @@ const session = (id, text = '发布审计 锁文件') => ({
 {
   const dir = tmp('empty')
   const store = openMemoryStore({ file: path.join(dir, 'memory.json'), gate: userGate() })
-  const c = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now })
+  const c = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now, authorize: () => true })
   assert.equal(c.render({ agent: { session: session('s1') } }), '')
   store.close()
   pass('AMC-empty')
@@ -103,3 +103,4 @@ const session = (id, text = '发布审计 锁文件') => ({
 }
 
 console.log(JSON.stringify({ test: 'amc-lifecycle', status: 'PASS' }))
+

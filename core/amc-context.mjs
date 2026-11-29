@@ -104,7 +104,11 @@ function compileStable(entries, ctx, now, budget) {
     lines.push(line)
     tokens += t
   }
-  return { lines, tokens, ids: rows.slice(0, lines.length).map((e) => e.id) }
+  const included = rows.slice(0, lines.length)
+  return {
+    lines, tokens, ids: included.map((e) => e.id),
+    hits: included.map((e) => ({ id: e.id, revision: revisionOf(e), contentHash: contentHash(e) })),
+  }
 }
 
 function compileRecall(entries, ctx, query, now, { minScore = 2, maxItems = 5, budget = AMC_BUDGETS.p1 } = {}) {
@@ -154,22 +158,63 @@ export function buildAmcSnapshot({ entries, ctx, query, now = Date.now(), stable
   const fingerprint = sha(text)
   return {
     text, fingerprint, memoryRevision, permissionRevision,
-    stable: { tokens: stable.tokens, count: stableLines.length, ids: stable.ids },
+    stable: { tokens: stable.tokens, count: stableLines.length, ids: stable.ids, hits: stable.hits },
     recall: { tokens: recall.tokens, count: recallLines.length, hits: recall.hits, reason: recall.reason },
     tokens: estimateTokens(text),
     cacheKey: [memoryRevision, permissionRevision, AMC_POLICY_VERSION, queryHashOf(query)].join('|'),
   }
 }
 
-/** 状态化控制器：三层缓存、累计预算、撤权。Provider 必须是同步的。 */
-export function createAmcController({ store, config = {}, now = Date.now } = {}) {
+// 进程内跨 reload 的保守预算账本；clear 不清账，防止清缓存绕过累计预算。
+const AMC_BUDGET_LEDGERS = new Map()
+const AMC_STORE_LEDGER_KEYS = new WeakMap()
+let amcStoreLedgerSeq = 0
+function ledgerKeyFor(store, explicit) {
+  if (explicit) return String(explicit)
+  if (!AMC_STORE_LEDGER_KEYS.has(store)) {
+    amcStoreLedgerSeq += 1
+    AMC_STORE_LEDGER_KEYS.set(store, `store-${amcStoreLedgerSeq}`)
+  }
+  return AMC_STORE_LEDGER_KEYS.get(store)
+}
+function ledgerFor(key) {
+  const k = String(key || 'default')
+  if (!AMC_BUDGET_LEDGERS.has(k)) AMC_BUDGET_LEDGERS.set(k, { sessions: new Map() })
+  return AMC_BUDGET_LEDGERS.get(k)
+}
+function sessionLedger(ledger, sessionId) {
+  if (!ledger.sessions.has(sessionId)) ledger.sessions.set(sessionId, { fingerprints: new Set(), tokens: 0 })
+  return ledger.sessions.get(sessionId)
+}
+
+/** 状态化控制器：三层缓存、累计预算、统一授权。Provider 必须是同步的。 */
+export function createAmcController({ store, config = {}, now = Date.now, authorize = null } = {}) {
   if (!store || typeof store.all !== 'function') throw new Error('AMC 需要 memory store')
   const retrievalCache = new Map()
   const hitCache = new Map()
   const textCache = new Map()
-  const cumulative = new Map()
   const revoked = new Set()
-  const stats = { assemblies: 0, cacheHits: 0, cacheMisses: 0, budgetBlocked: 0, revokedBlocks: 0 }
+  const ledger = ledgerFor(ledgerKeyFor(store, config.ledgerKey))
+  const stats = {
+    assemblies: 0, cacheHits: 0, cacheMisses: 0, budgetBlocked: 0, revokedBlocks: 0,
+    authDenied: 0, authError: 0, budgetReused: 0, cacheCleared: 0,
+    budgetMode: 'conservative-reservation', hostReceipt: 'UNVERIFIED',
+    budgetAccounting: 'reserved-not-billed',
+  }
+
+  function isAllowed(sessionId) {
+    if (typeof sessionId !== 'string' || !sessionId) { stats.authDenied += 1; return false }
+    if (revoked.has(sessionId)) { stats.revokedBlocks += 1; return false }
+    if (typeof authorize !== 'function') { stats.authError += 1; return false }
+    try {
+      if (authorize(sessionId) === true) return true
+    } catch {
+      stats.authError += 1
+      return false
+    }
+    stats.authDenied += 1
+    return false
+  }
 
   const contextOf = (assembleCtx) => {
     const session = assembleCtx?.agent?.session ?? assembleCtx?.session ?? null
@@ -188,11 +233,9 @@ export function createAmcController({ store, config = {}, now = Date.now } = {})
 
   function render(assembleCtx) {
     stats.assemblies += 1
+    if (config.enabled === false) return ''
     const ctx = contextOf(assembleCtx)
-    if (!ctx.sessionId || revoked.has(ctx.sessionId) || config.enabled === false) {
-      stats.revokedBlocks += ctx.sessionId && revoked.has(ctx.sessionId) ? 1 : 0
-      return ''
-    }
+    if (!isAllowed(ctx.sessionId)) return ''
     const query = latestUserText(ctx.session)
     const entries = store.all()
     const memoryRevision = memoryRevisionOf(entries)
@@ -201,15 +244,21 @@ export function createAmcController({ store, config = {}, now = Date.now } = {})
     const cachedHits = hitCache.get(key)
     const cachedText = textCache.get(key)
     if (cachedHits && cachedText && retrievalCache.has(key)) {
-      // 命中集缓存 + 文本缓存；命中后仍逐条复核授权、revision、内容哈希与有效期。
-      const stillValid = cachedHits.every((h) => {
+      // 缓存命中仍复核稳定段 + 动态命中集的授权、revision、哈希、业务有效期。
+      const stableValid = (cachedText.stable?.hits ?? []).every((h) => {
         const e = entries.find((x) => x.id === h.id)
         return e && revisionOf(e) === h.revision && contentHash(e) === h.contentHash && eligible(e, ctx, now())
       })
-      if (stillValid) {
+      const hitsValid = cachedHits.every((h) => {
+        const e = entries.find((x) => x.id === h.id)
+        return e && revisionOf(e) === h.revision && contentHash(e) === h.contentHash && eligible(e, ctx, now())
+      })
+      if (stableValid && hitsValid) {
+        if (!isAllowed(ctx.sessionId)) return ''
         stats.cacheHits += 1
         return cachedText.text
       }
+      if (!isAllowed(ctx.sessionId)) return ''
       retrievalCache.delete(key)
       hitCache.delete(key)
       textCache.delete(key)
@@ -223,29 +272,68 @@ export function createAmcController({ store, config = {}, now = Date.now } = {})
       minScore: config.minScore ?? 2,
       maxItems: config.maxItems ?? 5,
     })
-    const used = cumulative.get(ctx.sessionId) ?? 0
-    if (used + snapshot.tokens > (config.cumulativeBudget ?? AMC_BUDGETS.cumulative)) {
+    const cumulativeBudget = config.cumulativeBudget ?? AMC_BUDGETS.cumulative
+    const sl = sessionLedger(ledger, ctx.sessionId)
+    let budget = { mode: 'new', generated: true, reserved: 0, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'NEW_TEXT' }
+    if (sl.fingerprints.has(snapshot.fingerprint)) {
+      budget = { mode: 'reused', generated: false, reserved: 0, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'SAME_TEXT' }
+      stats.budgetReused += 1
+    } else if (sl.tokens + snapshot.tokens > cumulativeBudget) {
       snapshot = buildAmcSnapshot({ entries, ctx, query: '', now: now(), stableBudget: config.stableBudget ?? AMC_BUDGETS.p0, totalBudget: config.totalBudget ?? AMC_BUDGETS.total })
       snapshot.recall.reason = 'CUMULATIVE_BUDGET_EXHAUSTED'
       stats.budgetBlocked += 1
+      if (sl.fingerprints.has(snapshot.fingerprint)) {
+        budget = { mode: 'reused', generated: false, reserved: 0, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'STABLE_TEXT_ALREADY_INJECTED' }
+        stats.budgetReused += 1
+      } else if (sl.tokens + snapshot.tokens > cumulativeBudget) {
+        return ''
+      } else {
+        budget = { mode: 'stable-only', generated: true, reserved: snapshot.tokens, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'CUMULATIVE_BUDGET_EXHAUSTED' }
+        sl.fingerprints.add(snapshot.fingerprint)
+        sl.tokens += snapshot.tokens
+      }
+    } else {
+      budget = { mode: 'new', generated: true, reserved: snapshot.tokens, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'NEW_TEXT' }
+      sl.fingerprints.add(snapshot.fingerprint)
+      sl.tokens += snapshot.tokens
     }
-    cumulative.set(ctx.sessionId, used + snapshot.tokens)
+    snapshot.budget = budget
+    if (!isAllowed(ctx.sessionId)) return ''
     retrievalCache.set(key, snapshot)
     hitCache.set(key, snapshot.recall.hits)
     textCache.set(key, snapshot)
     return snapshot.text
   }
 
+  const budgetFor = (sessionId) => {
+    const v = ledger.sessions.get(sessionId)
+    return v ? { tokens: v.tokens, fingerprints: v.fingerprints.size } : { tokens: 0, fingerprints: 0 }
+  }
+
   return {
     render,
     revoke(sessionId) { if (sessionId) revoked.add(sessionId); return { ok: true } },
     isRevoked(sessionId) { return revoked.has(sessionId) },
-    stats() { return { ...stats, cachedKeys: retrievalCache.size, cumulative: Object.fromEntries(cumulative) } },
+    stats() {
+      return {
+        ...stats,
+        cachedKeys: retrievalCache.size,
+        cacheSizes: { retrieval: retrievalCache.size, hit: hitCache.size, text: textCache.size },
+        budget: Object.fromEntries([...ledger.sessions].map(([sid, v]) => [sid, { tokens: v.tokens, fingerprints: v.fingerprints.size }])),
+      }
+    },
+    budgetFor,
     clear(sessionId) {
-      if (!sessionId) { retrievalCache.clear(); hitCache.clear(); textCache.clear(); cumulative.clear(); return }
-      for (const key of [...retrievalCache.keys()]) if (key.startsWith(`${sessionId}|`)) retrievalCache.delete(key)
-      for (const key of [...textCache.keys()]) if (key.startsWith(`${sessionId}|`)) textCache.delete(key)
-      cumulative.delete(sessionId)
+      stats.cacheCleared += 1
+      const drop = (map) => {
+        for (const key of [...map.keys()]) {
+          if (!sessionId || key.startsWith(`${sessionId}|`)) map.delete(key)
+        }
+      }
+      // 只清缓存，不清 ledger：清缓存/重载不能绕过累计注入预算。
+      drop(retrievalCache); drop(hitCache); drop(textCache)
+      return { ok: true, budgetRetained: sessionId ? budgetFor(sessionId) : null }
     },
   }
 }
+
