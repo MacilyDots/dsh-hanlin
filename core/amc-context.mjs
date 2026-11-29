@@ -198,21 +198,21 @@ export function createAmcController({ store, config = {}, now = Date.now } = {})
     const memoryRevision = memoryRevisionOf(entries)
     const permissionRevision = permissionRevisionOf(ctx)
     const key = [ctx.sessionId, memoryRevision, permissionRevision, AMC_POLICY_VERSION, queryHashOf(query)].join('|')
-    if (retrievalCache.has(key)) {
-      const cached = retrievalCache.get(key)
-      // 缓存命中也必须重新校验授权与有效期。
-      const stillValid = cached.recall.hits.every((h) => {
+    const cachedHits = hitCache.get(key)
+    const cachedText = textCache.get(key)
+    if (cachedHits && cachedText && retrievalCache.has(key)) {
+      // 命中集缓存 + 文本缓存；命中后仍逐条复核授权、revision、内容哈希与有效期。
+      const stillValid = cachedHits.every((h) => {
         const e = entries.find((x) => x.id === h.id)
         return e && revisionOf(e) === h.revision && contentHash(e) === h.contentHash && eligible(e, ctx, now())
       })
       if (stillValid) {
         stats.cacheHits += 1
-        const prior = textCache.get(key)
-        if (prior && prior.text === cached.text) return prior.text
-        return cached.text
+        return cachedText.text
       }
       retrievalCache.delete(key)
       hitCache.delete(key)
+      textCache.delete(key)
     }
     stats.cacheMisses += 1
     let snapshot = buildAmcSnapshot({
