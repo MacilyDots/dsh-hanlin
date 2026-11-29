@@ -110,7 +110,7 @@ export function apply(ctx, config = {}) {
   // AMC-1/2：默认关闭；只注册 PromptContext，不新增工具/路由/权限。
   let amc = null
   if (config.amc?.enabled === true) {
-    amc = createAmcController({ store, config: config.amc })
+    amc = createAmcController({ store, config: { ...config.amc, projectIdFor: (cwd) => scope.projectIdFor(cwd) } })
     ctx.inject(['systemPrompt'], (amcCtx) => {
       const dispose = amcCtx.systemPrompt.context({
         name: 'hanlin:amc-memory',

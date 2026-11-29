@@ -175,7 +175,8 @@ export function createAmcController({ store, config = {}, now = Date.now } = {})
     const session = assembleCtx?.agent?.session ?? assembleCtx?.session ?? null
     const header = session?.header ?? {}
     const cwd = header.cwd ?? null
-    const project = config.projectId ?? (cwd ? `cwd:${cwd}` : null)
+    const resolved = typeof config.projectIdFor === 'function' && cwd ? config.projectIdFor(cwd) : null
+    const project = config.projectId ?? (resolved?.ok ? resolved.projectId : (cwd ? `cwd:${cwd}` : null))
     return {
       sessionId: session?.id ?? null,
       session,
