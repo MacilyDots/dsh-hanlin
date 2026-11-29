@@ -88,13 +88,23 @@ export function latestUserText(session) {
 
 function lineFor(entry) {
   const n = neutralizeInstructionLike(entry.content ?? '')
-  return `[记忆 ${entry.id} rev=${revisionOf(entry).slice(0, 8)}] ${n.text}`
+  const label = entry.layer === 'M4' ? '规则' : entry.layer === 'M3' ? '决策' : '记忆'
+  return `[${label} ${entry.id} rev=${revisionOf(entry).slice(0, 8)}] ${n.text}`
+}
+
+const LAYER_ORDER = { M4: 0, M3: 1, M2: 2 }
+export function continuityEligible(entry, ctx, now) {
+  if (!['M4', 'M3', 'M2'].includes(entry.layer)) return false
+  // 旧会话/子代理正文不得跨会话注入；只允许项目级长期记忆。
+  if (entry.sessionId) return false
+  if (['session', 'subagent'].includes(entry.source?.kind)) return false
+  return eligible(entry, ctx, now)
 }
 
 function compileStable(entries, ctx, now, budget) {
   const rows = entries
-    .filter((e) => (e.layer === 'M4' || e.layer === 'M2') && eligible(e, ctx, now))
-    .sort((a, b) => (a.layer === 'M4' ? -1 : 1) - (b.layer === 'M4' ? -1 : 1) || (a.id < b.id ? -1 : 1))
+    .filter((e) => continuityEligible(e, ctx, now))
+    .sort((a, b) => (LAYER_ORDER[a.layer] ?? 9) - (LAYER_ORDER[b.layer] ?? 9) || (a.id < b.id ? -1 : 1))
   const lines = []
   let tokens = 0
   for (const e of rows) {
@@ -194,10 +204,11 @@ export function createAmcController({ store, config = {}, now = Date.now, author
   const hitCache = new Map()
   const textCache = new Map()
   const revoked = new Set()
+  const compactionCounts = new Map()
   const ledger = ledgerFor(ledgerKeyFor(store, config.ledgerKey))
   const stats = {
     assemblies: 0, cacheHits: 0, cacheMisses: 0, budgetBlocked: 0, revokedBlocks: 0,
-    authDenied: 0, authError: 0, budgetReused: 0, cacheCleared: 0,
+    authDenied: 0, authError: 0, budgetReused: 0, cacheCleared: 0, compactions: 0,
     budgetMode: 'conservative-reservation', hostReceipt: 'UNVERIFIED',
     budgetAccounting: 'reserved-not-billed',
   }
@@ -305,6 +316,17 @@ export function createAmcController({ store, config = {}, now = Date.now, author
     return snapshot.text
   }
 
+  function onCompaction(sessionId, type = 'compaction/end') {
+    if (!sessionId) return { ok: false, code: 'NO_SESSION' }
+    compactionCounts.set(sessionId, (compactionCounts.get(sessionId) ?? 0) + 1)
+    stats.compactions += 1
+    // 压缩后不得复用旧快照缓存；下一次装配按当前 store/权限/时间重算。
+    for (const map of [retrievalCache, hitCache, textCache]) {
+      for (const key of [...map.keys()]) if (key.startsWith(`${sessionId}|`)) map.delete(key)
+    }
+    return { ok: true, sessionId, type, count: compactionCounts.get(sessionId) }
+  }
+
   const budgetFor = (sessionId) => {
     const v = ledger.sessions.get(sessionId)
     return v ? { tokens: v.tokens, fingerprints: v.fingerprints.size } : { tokens: 0, fingerprints: 0 }
@@ -312,6 +334,7 @@ export function createAmcController({ store, config = {}, now = Date.now, author
 
   return {
     render,
+    onCompaction,
     revoke(sessionId) { if (sessionId) revoked.add(sessionId); return { ok: true } },
     isRevoked(sessionId) { return revoked.has(sessionId) },
     stats() {
@@ -319,6 +342,7 @@ export function createAmcController({ store, config = {}, now = Date.now, author
         ...stats,
         cachedKeys: retrievalCache.size,
         cacheSizes: { retrieval: retrievalCache.size, hit: hitCache.size, text: textCache.size },
+        compactions: Object.fromEntries(compactionCounts),
         budget: Object.fromEntries([...ledger.sessions].map(([sid, v]) => [sid, { tokens: v.tokens, fingerprints: v.fingerprints.size }])),
       }
     },

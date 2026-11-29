@@ -7,6 +7,8 @@ import {
   MEMORY_LAYERS, MEMORY_KINDS, checkMemory, SEARCH_ENGINES, createBridge, buildRuleSnapshot,
 } from './core/index.mjs'
 import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
+import { createEventCollector } from './core/amc-events.mjs'
+import { induceCandidates } from './core/amc-induction.mjs'
 
 export const name = 'dsh-hanlin'
 export const inject = ['tools']
@@ -137,13 +139,37 @@ export function apply(ctx, config = {}) {
       })
       if (typeof amcCtx.effect === 'function') amcCtx.effect(() => dispose)
     })
+    const capture = config.amc.capture?.enabled === true
+      ? createEventCollector({ file: path.join(dataDir, 'amc-events.jsonl') })
+      : null
+    if (typeof ctx.on === 'function') {
+      ctx.on('session/event', (session, event) => {
+        const type = String(event?.type ?? '')
+        if (type.startsWith('compaction/')) amc.onCompaction(session?.id, type)
+        if (capture) {
+          try { capture.observe(session, event) } catch {}
+        }
+      })
+    }
     ctx.provide('hanlinAmc', {
       version: AMC_VERSION,
-      status() { return disposed ? { ok: false, code: 'CLOSED' } : { ok: true, enabled: true, stats: amc.stats() } },
+      status() {
+        return disposed ? { ok: false, code: 'CLOSED' } : {
+          ok: true, enabled: true, stats: amc.stats(),
+          capture: capture ? capture.stats() : null,
+          induction: config.amc.induction?.enabled === true,
+        }
+      },
       revoke(sessionId) { return amc.revoke(sessionId) },
       renderForSession(session) { return disposed ? '' : amc.render({ agent: { session } }) },
       stats() { return amc.stats() },
+      events() { return capture ? capture.list() : [] },
+      candidates() {
+        if (!capture || config.amc.induction?.enabled !== true) return []
+        return induceCandidates(capture.list())
+      },
     })
+    disposers.push(() => { try { capture?.close() } catch {} })
   }
   const bridge = createBridge({
     store,
