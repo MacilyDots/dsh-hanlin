@@ -48,6 +48,14 @@ const add = (store, input) => {
   assert.equal(snap.text.includes('旧会话事实'), false)
   assert.equal(snap.text.includes('过期决策'), false)
   assert.equal(continuityEligible(entries.find((e) => e.sessionId === 'old-session'), ctx, now0), false)
+  // 未验证候选不得制造快照抖动或预算重复扣减
+  const c = createAmcController({ store, config: { enabled: true, projectId: 'p1' }, now: () => now0, authorize: () => true })
+  const before = c.render({ agent: { session: session() } })
+  const budget = c.budgetFor('s1')
+  store.add({ layer: 'M2', kind: 'Fact', content: '未验证候选：不应改变快照。', projectId: 'p1', actor: 'user' }, { gate: userGate() })
+  const after = c.render({ agent: { session: session() } })
+  assert.equal(after, before)
+  assert.deepEqual(c.budgetFor('s1'), budget)
   store.close()
   pass('R2-WP-C-continuity')
 }

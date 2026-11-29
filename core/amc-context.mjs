@@ -63,6 +63,11 @@ export function memoryRevisionOf(entries) {
   return sha(JSON.stringify(rows))
 }
 
+/** 只对当前可见且有效的条目计 revision；未验证候选/跨项目条目不制造快照抖动。 */
+export function contextRevisionOf(entries, ctx, now = Date.now()) {
+  return memoryRevisionOf((entries ?? []).filter((e) => eligible(e, ctx, now)))
+}
+
 export function permissionRevisionOf(ctx) {
   return sha(JSON.stringify({
     visibleProjects: [...(ctx?.visibleProjects ?? [])].sort(),
@@ -148,10 +153,11 @@ function compileRecall(entries, ctx, query, now, { minScore = 2, maxItems = 5, b
  * 头不含 at= 时间戳，使用 memoryRevision / policy / snapshot 指纹。
  */
 export function buildAmcSnapshot({ entries, ctx, query, now = Date.now(), stableBudget = AMC_BUDGETS.p0, recallBudget = AMC_BUDGETS.p1, totalBudget = AMC_BUDGETS.total, minScore = 2, maxItems = 5 } = {}) {
-  const memoryRevision = memoryRevisionOf(entries)
+  const relevant = (entries ?? []).filter((e) => eligible(e, ctx, now))
+  const memoryRevision = memoryRevisionOf(relevant)
   const permissionRevision = permissionRevisionOf(ctx)
-  const stable = compileStable(entries ?? [], ctx, now, stableBudget)
-  const recall = compileRecall(entries ?? [], ctx, query, now, { minScore, maxItems, budget: recallBudget })
+  const stable = compileStable(relevant, ctx, now, stableBudget)
+  const recall = compileRecall(relevant, ctx, query, now, { minScore, maxItems, budget: recallBudget })
   let stableLines = stable.lines
   let recallLines = recall.lines
   // total budget：优先稳定 P0；P1 超出时截断/丢弃，不凑 Top-K。
@@ -249,7 +255,7 @@ export function createAmcController({ store, config = {}, now = Date.now, author
     if (!isAllowed(ctx.sessionId)) return ''
     const query = latestUserText(ctx.session)
     const entries = store.all()
-    const memoryRevision = memoryRevisionOf(entries)
+    const memoryRevision = contextRevisionOf(entries, ctx, now())
     const permissionRevision = permissionRevisionOf(ctx)
     const key = [ctx.sessionId, memoryRevision, permissionRevision, AMC_POLICY_VERSION, queryHashOf(query)].join('|')
     const cachedHits = hitCache.get(key)
