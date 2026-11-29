@@ -16,18 +16,27 @@ const { acquireWriterLock } = await import(pathToFileURL(path.resolve('core/file
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hanlin-v011-'))
 const prevProfile = process.env.DSH_PROFILE_DIR
 const routes = new Map()
-const makeCtx = () => {
+const makeCtx = (profileDir) => {
   const ctx = new Context()
+  if (profileDir) ctx.provide('profileContext', { dir: profileDir })
   ctx.provide('tools', { register() { return () => {} } })
   ctx.provide('connection', { fetch: { register(route) { routes.set(route.path, route); return () => routes.delete(route.path) } } })
   return ctx
 }
-const apply = async (config) => {
-  const ctx = makeCtx()
+const apply = async (config, profileDir) => {
+  const ctx = makeCtx(profileDir)
   const fiber = await ctx.plugin(plugin, config)
   return { ctx, fiber, service: ctx.get('hanlin') }
 }
 const trusted = (cwd) => ({ actor: 'user', confirmed: true, sessionId: 'v011-session', cwd })
+
+// 0. Official host profileContext.dir is the primary source when env is absent.
+const profileC = path.join(tmp, 'profile-context')
+fs.mkdirSync(profileC, { recursive: true })
+delete process.env.DSH_PROFILE_DIR
+const fromContext = await apply({ projectRoots: [] }, profileC)
+assert.ok(fs.existsSync(path.join(profileC, 'hanlin-data')), 'profileContext.dir default data dir')
+await fromContext.fiber.dispose()
 
 // 1. First install with no explicit dataDir uses the profile directory.
 const profileA = path.join(tmp, 'profile-a')
@@ -118,6 +127,14 @@ assert.equal(noDir.status, 2)
 assert.match(noDir.stdout, /缺少 --data-dir/)
 assert.equal(fs.existsSync(path.join(cwd, 'hanlin-data')), false)
 assert.equal(fs.existsSync(path.join(cwd, 'hanlin-data', 'memory.json')), false)
+const missing = path.join(tmp, 'missing-cli')
+const readOnlyMissing = spawnSync(process.execPath, [cli, 'status', '--data-dir', missing], { cwd, encoding: 'utf8' })
+assert.equal(readOnlyMissing.status, 1)
+assert.match(readOnlyMissing.stdout, /数据目录不存在/)
+assert.equal(fs.existsSync(missing), false)
+const inline = spawnSync(process.execPath, [cli, 'status', '--data-dir=' + explicit], { cwd, encoding: 'utf8' })
+assert.equal(inline.status, 0)
+assert.match(inline.stdout, /\"ok\": true/)
 
 // 7. A live writer lock becomes a friendly LOCK_HELD hint, not a raw failure.
 const lockedDir = path.join(tmp, 'locked-data')
@@ -136,7 +153,7 @@ assert.match(locked.stdout, /完全退出 DSH/)
 // 8. Client contract: disabled UI message and no automatic management calls.
 const client = fs.readFileSync('client.js', 'utf8')
 assert.match(client, /uiEnabled/)
-assert.match(client, /管理界面未启用/)
+assert.match(client, /管理界面已关闭|管理界面暂不可用/)
 assert.match(client, /核心记忆工具不受影响/)
 
 process.env.DSH_PROFILE_DIR = prevProfile
@@ -151,16 +168,3 @@ console.log(JSON.stringify({
   cliLockHint: true,
   clientDisabledState: true,
 }, null, 2))
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -46,7 +46,7 @@ Add `dsh-hanlin` to `dsh.profile.bundles`, then configure the profile:
         memoryMode: builtin
 ```
 
-`dataDir` is optional. When empty, the plugin uses `DSH_PROFILE_DIR/hanlin-data`; it never falls back to `cwd`, a production memory directory, or another profile. An explicit existing directory keeps its `memory.json`; upgrades do not migrate data silently.
+`dataDir` is optional. When empty, the plugin uses profileContext.dir/hanlin-data (fallback: DSH_PROFILE_DIR); it never falls back to `cwd`, a production memory directory, or another profile. An explicit existing directory keeps its `memory.json`; upgrades do not migrate data silently.
 
 `uiEnabled: false` removes the management API and shows a disabled notice in the tab. Core tools keep working.
 

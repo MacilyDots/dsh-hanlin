@@ -45,15 +45,21 @@ function trustedUser(trusted) {
   })
 }
 
-function resolveDataDir(config) {
+function resolveDataDir(config, ctx) {
   const explicit = typeof config.dataDir === 'string' ? config.dataDir.trim() : ''
   if (explicit) {
     if (!path.isAbsolute(explicit)) throw new Error('dsh-hanlin: dataDir 必须是绝对路径')
     return path.resolve(explicit)
   }
-  const profileDir = typeof process.env.DSH_PROFILE_DIR === 'string' ? process.env.DSH_PROFILE_DIR.trim() : ''
+  const profileDir = (() => {
+    try {
+      const profile = ctx.get?.('profileContext')
+      if (profile && typeof profile.dir === 'string' && profile.dir.trim()) return profile.dir.trim()
+    } catch {}
+    return typeof process.env.DSH_PROFILE_DIR === 'string' ? process.env.DSH_PROFILE_DIR.trim() : ''
+  })()
   if (!profileDir) {
-    throw new Error('dsh-hanlin: 未配置 dataDir，且当前宿主没有 DSH_PROFILE_DIR；请显式配置 dataDir')
+    throw new Error('dsh-hanlin: 未配置 dataDir，且宿主没有 profileContext.dir 或 DSH_PROFILE_DIR；请显式配置 dataDir')
   }
   return path.join(path.resolve(profileDir), 'hanlin-data')
 }
@@ -80,7 +86,7 @@ function prepareDataDir(dataDir) {
 
 export function apply(ctx, config = {}) {
   const uiEnabled = config.uiEnabled !== false
-  const dataDir = resolveDataDir(config)
+  const dataDir = resolveDataDir(config, ctx)
   prepareDataDir(dataDir)
   const scope = createProjectScope(Array.isArray(config.projectRoots) ? config.projectRoots : [])
   const store = openMemoryStore({

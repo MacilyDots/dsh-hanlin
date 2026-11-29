@@ -4,7 +4,7 @@
 
 ## 本版变化
 
-- 首次启动不再强制手写 `dataDir`：留空时按 profile 使用 `DSH_PROFILE_DIR/hanlin-data`，不回退 `cwd` 或生产目录。
+- 首次启动不再强制手写 `dataDir`：留空时按 profile 使用 `profileContext.dir/hanlin-data（无该服务时使用 DSH_PROFILE_DIR）`，不回退 `cwd` 或生产目录。
 - 显式 `dataDir` 优先；已有 `memory.json` 原样使用，升级不静默迁移。
 - `uiEnabled` 与真实行为一致：关闭时不注册管理 API，页面显示停用说明；核心记忆工具照常工作。
 - CLI 必须显式传 `--data-dir`；`LOCK_HELD` 给出“使用翰林 UI 或完全退出 DSH”的提示。

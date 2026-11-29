@@ -12,8 +12,10 @@ const get = (name, fallback = null) => {
 }
 const has = (name) => argv.includes(`--${name}`)
 const command = argv[0]
-const dataDirRaw = get('data-dir')
+const inlineDataDir = argv.find((arg) => arg.startsWith('--data-dir='))
+const dataDirRaw = inlineDataDir ? inlineDataDir.slice('--data-dir='.length) : get('data-dir')
 const out = { command, dataDir: dataDirRaw ? path.resolve(dataDirRaw) : null, ok: false }
+const WRITE_COMMANDS = new Set(['add', 'verify', 'lock', 'unlock', 'supersede', 'archive', 'import'])
 
 function lockHint() {
   return '运行中的 DSH 持有翰林写锁。请在顶部「翰林」Tab 中管理，或完全退出 DSH 后重试离线 CLI。'
@@ -36,7 +38,14 @@ if (!dataDirRaw) {
 function run() {
   let store
   try {
-    fs.mkdirSync(out.dataDir, { recursive: true })
+    if (!WRITE_COMMANDS.has(command) && !fs.existsSync(out.dataDir)) {
+      out.error = `数据目录不存在：${out.dataDir}`
+      out.hint = '只读命令不创建目录；请检查 --data-dir 或先运行一次写命令。'
+      console.log(JSON.stringify(out, null, 2))
+      process.exitCode = 1
+      return
+    }
+    if (WRITE_COMMANDS.has(command)) fs.mkdirSync(out.dataDir, { recursive: true })
     const expectedToken = process.env.HANLIN_MAINTENANCE_TOKEN
     const maintenanceAuthorized = has('maintenance') && has('confirm')
       && typeof expectedToken === 'string' && expectedToken.length > 0

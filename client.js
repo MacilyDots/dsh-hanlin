@@ -398,6 +398,13 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function uiNoticeFor(status, data = {}) {
+      if (status === 403) return { kind: 'forbidden', title: '权限拒绝。', detail: '宿主未授权当前会话访问翰林管理接口；请确认登录状态或 profile 权限。' }
+      if (status === 404) return { kind: 'unavailable', title: '管理界面暂不可用。', detail: '管理路由未注册、插件尚未加载或宿主正在重启；这不是权限拒绝，也不等于 uiEnabled=false。刷新页面或重启 DSH 后重试。' }
+      if (data?.uiEnabled === false) return { kind: 'disabled', title: '管理界面已关闭。', detail: '当前 profile 的 dsh-hanlin 配置为 uiEnabled: false；改为 true 并重启 DSH 后启用。核心记忆工具不受影响。' }
+      return { kind: 'enabled', title: '', detail: '' }
+    }
+
     async function api(path, options = {}) {
       const res = await fetch(`/api/dsh-hanlin${path}`, {
         credentials: 'same-origin',
@@ -406,7 +413,10 @@ window.__ModuleLoader__.load({
       })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || data?.message || data?.code || `HTTP ${res.status}`)
+        const err = new Error(data?.error || data?.message || data?.code || `HTTP ${res.status}`)
+        err.status = res.status
+        err.code = data?.code
+        throw err
       }
       return data
     }
@@ -488,6 +498,7 @@ window.__ModuleLoader__.load({
       const [projectRoots, setProjectRoots] = React.useState([])
       const [loading, setLoading] = React.useState(false)
       const [uiEnabled, setUiEnabled] = React.useState(true)
+      const [uiNotice, setUiNotice] = React.useState('')
       const [busyId, setBusyId] = React.useState(null)
       const [error, setError] = React.useState('')
       const [expanded, setExpanded] = React.useState({})
@@ -523,10 +534,12 @@ window.__ModuleLoader__.load({
           const statusRes = await api('/status')
           if (statusRes?.uiEnabled === false) {
             setUiEnabled(false)
+            setUiNotice('disabled')
             setLoading(false)
             return
           }
           setUiEnabled(true)
+          setUiNotice('')
           const listRes = await api(`/list?${params.toString()}`)
           const list = Array.isArray(listRes.entries) ? listRes.entries : []
           setRows(list)
@@ -554,9 +567,13 @@ window.__ModuleLoader__.load({
             setCreateProjectId((prev) => prev || (statusRes.projectRoots[0]?.projectId ?? ''))
           }
         } catch (e) {
-          const msg = String(e?.message ?? e)
-          if (/HTTP\s+(403|404)\b/.test(msg)) setUiEnabled(false)
-          else setError(`加载失败：${msg}（若刚更新插件，请刷新页面或重启 DSH）`)
+          const notice = uiNoticeFor(e?.status, e)
+          if (notice.kind === 'forbidden' || notice.kind === 'unavailable') {
+            setUiEnabled(false)
+            setUiNotice(notice.kind)
+          } else {
+            setError(`加载失败：${String(e?.message ?? e)}（若刚更新插件，请刷新页面或重启 DSH）`)
+          }
         } finally {
           setLoading(false)
         }
@@ -699,11 +716,12 @@ window.__ModuleLoader__.load({
       const createSuggestion = createContent.trim() ? suggestLocally(createTitle, createContent) : null
 
       if (!uiEnabled) {
+        const notice = uiNoticeFor(uiNotice === 'forbidden' ? 403 : uiNotice === 'unavailable' ? 404 : null, { uiEnabled: false })
         return h('div', { className: 'hl-wrap' },
           h('div', { className: 'hl-disabled' },
             h('h2', { className: 'hl-title' }, '翰林院'),
-            h('p', null, '管理界面未启用。'),
-            h('p', { className: 'hl-meta' }, '当前 profile 的 dsh-hanlin 配置为 uiEnabled: false；改为 true 并重启 DSH 后启用。核心记忆工具不受影响。')))
+            h('p', null, notice.title),
+            h('p', { className: 'hl-meta' }, notice.detail)))
       }
 
       return h('div', { className: 'hl-wrap', ref: rootRef },
@@ -1062,6 +1080,7 @@ window.__ModuleLoader__.load({
     return {
       name: 'dsh-hanlin-ui',
       inject: ['slots'],
+      uiNoticeFor,
       apply(ctx) {
         ctx.effect(() => ctx.slots.inject('conversation.view', () => ctx.slots.register({
           name: 'conversation.view',

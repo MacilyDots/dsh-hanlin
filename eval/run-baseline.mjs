@@ -7,6 +7,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const coreDir = process.argv[2] ?? path.resolve('core')
+const coreLabel = process.argv[3] ?? 'v0.1.0 core (b85dbff)'
 const core = await import(pathToFileURL(path.join(coreDir, 'index.mjs')).href)
 const { openMemoryStore, userGate, currentView, searchEntries } = core
 const dataset = JSON.parse(fs.readFileSync(path.resolve('eval/questions.json'), 'utf8'))
@@ -54,7 +55,7 @@ store.close()
 
 const result = {
   dataset: 'eval/questions.json',
-  core: path.relative(process.cwd(), path.join(coreDir, 'index.mjs')).replaceAll('\\', '/'),
+  core: coreLabel,
   questions: dataset.questions.length,
   answerable_questions: answerable,
   recall_at_5: answerable ? recallSum / answerable : null,
@@ -97,4 +98,3 @@ const summary = [
 ].join('\n')
 fs.writeFileSync(path.resolve('eval/baseline-v0.1.0.md'), summary)
 console.log(JSON.stringify({ ...result, rows: undefined }, null, 2))
-

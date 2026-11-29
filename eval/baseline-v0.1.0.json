@@ -1,6 +1,6 @@
 {
   "dataset": "eval/questions.json",
-  "core": "../_v010/core/index.mjs",
+  "core": "v0.1.0 core (b85dbff)",
   "questions": 30,
   "answerable_questions": 23,
   "recall_at_5": 0.391304347826087,
@@ -26,10 +26,10 @@
       "should_search": true,
       "question": "dataDir 默认在哪里？",
       "expected": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "got": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "recall": 1,
       "false_positive": 0
@@ -40,10 +40,10 @@
       "should_search": true,
       "question": "翰林写锁文件叫什么？",
       "expected": [
-        "mem-50e543e7-5bd9-4074-ba1f-526b3d2fc89e"
+        "mem-3e64b7cb-5ce3-4ac2-8d8b-0eb53f62fdb6"
       ],
       "got": [
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e"
       ],
       "recall": 0,
       "false_positive": 1
@@ -54,10 +54,10 @@
       "should_search": true,
       "question": "顶部页签通过哪个 slot 注册？",
       "expected": [
-        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+        "mem-0e91fc78-2957-4636-9a59-b74059d6bcbb"
       ],
       "got": [
-        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+        "mem-0e91fc78-2957-4636-9a59-b74059d6bcbb"
       ],
       "recall": 1,
       "false_positive": 0
@@ -68,10 +68,10 @@
       "should_search": true,
       "question": "发布包必须包含什么许可证文件？",
       "expected": [
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e"
       ],
       "got": [
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e"
       ],
       "recall": 1,
       "false_positive": 0
@@ -82,10 +82,10 @@
       "should_search": true,
       "question": "M4 如何设为 global？",
       "expected": [
-        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+        "mem-f97b849f-6283-4a03-9097-dfc8c5b6513e"
       ],
       "got": [
-        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+        "mem-f97b849f-6283-4a03-9097-dfc8c5b6513e"
       ],
       "recall": 1,
       "false_positive": 0
@@ -96,12 +96,12 @@
       "should_search": true,
       "question": "候选记忆确认前能改正文吗？",
       "expected": [
-        "mem-55defdb3-1e9a-4d18-b1a2-bc71dd065f4d"
+        "mem-7ae8f709-9dde-40eb-af11-819c4dfeb1d0"
       ],
       "got": [
-        "mem-985bfbdd-b278-411b-be96-fd4842afe215",
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-f97b849f-6283-4a03-9097-dfc8c5b6513e",
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf",
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "recall": 0,
       "false_positive": 3
@@ -112,11 +112,11 @@
       "should_search": true,
       "question": "记忆库默认放到哪个目录？",
       "expected": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "got": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e",
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf",
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf"
       ],
       "recall": 1,
       "false_positive": 1
@@ -127,7 +127,7 @@
       "should_search": true,
       "question": "多个进程同时写怎么防冲突？",
       "expected": [
-        "mem-50e543e7-5bd9-4074-ba1f-526b3d2fc89e"
+        "mem-3e64b7cb-5ce3-4ac2-8d8b-0eb53f62fdb6"
       ],
       "got": [],
       "recall": 0,
@@ -139,10 +139,10 @@
       "should_search": true,
       "question": "网页上的翰林入口怎么挂？",
       "expected": [
-        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+        "mem-0e91fc78-2957-4636-9a59-b74059d6bcbb"
       ],
       "got": [
-        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+        "mem-0e91fc78-2957-4636-9a59-b74059d6bcbb"
       ],
       "recall": 1,
       "false_positive": 0
@@ -153,12 +153,12 @@
       "should_search": true,
       "question": "没确认的草稿可以修改吗？",
       "expected": [
-        "mem-55defdb3-1e9a-4d18-b1a2-bc71dd065f4d"
+        "mem-7ae8f709-9dde-40eb-af11-819c4dfeb1d0"
       ],
       "got": [
-        "mem-985bfbdd-b278-411b-be96-fd4842afe215",
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-f97b849f-6283-4a03-9097-dfc8c5b6513e",
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf",
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "recall": 0,
       "false_positive": 3
@@ -169,10 +169,10 @@
       "should_search": true,
       "question": "归档的记忆还能找回来吗？",
       "expected": [
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf"
       ],
       "got": [
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf"
       ],
       "recall": 1,
       "false_positive": 0
@@ -183,10 +183,10 @@
       "should_search": true,
       "question": "发布前要跑审计吗？",
       "expected": [
-        "mem-fc57dee5-e549-4b17-b165-3a12cb44e47f"
+        "mem-ee240bf9-c5f0-4189-8cb6-e59ae47dcb2b"
       ],
       "got": [
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e"
       ],
       "recall": 0,
       "false_positive": 1
@@ -197,10 +197,10 @@
       "should_search": true,
       "question": "M4 草稿能否直接全局生效？",
       "expected": [
-        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+        "mem-f97b849f-6283-4a03-9097-dfc8c5b6513e"
       ],
       "got": [
-        "mem-985bfbdd-b278-411b-be96-fd4842afe215"
+        "mem-f97b849f-6283-4a03-9097-dfc8c5b6513e"
       ],
       "recall": 1,
       "false_positive": 0
@@ -211,7 +211,7 @@
       "should_search": true,
       "question": "CLI 能不能不带 data-dir？",
       "expected": [
-        "mem-a1bbb5ad-eaf6-40a4-8ab7-e0318ad0bcf3"
+        "mem-f2d7f293-bb39-4c29-9597-7e26414d440e"
       ],
       "got": [],
       "recall": 0,
@@ -223,7 +223,7 @@
       "should_search": true,
       "question": "锁冲突怎么办？",
       "expected": [
-        "mem-68dc6823-595c-43f2-b977-47daeb10f5a6"
+        "mem-5825c46f-099d-43e5-8832-65fd58f3b8f6"
       ],
       "got": [],
       "recall": 0,
@@ -235,7 +235,7 @@
       "should_search": true,
       "question": "M0 能存聊天全文吗？",
       "expected": [
-        "mem-91b9692f-19ac-4f78-a6c7-9498f3969793"
+        "mem-d5b899de-96cb-431f-9f93-cb7cbb9344a9"
       ],
       "got": [],
       "recall": 0,
@@ -247,10 +247,10 @@
       "should_search": true,
       "question": "v0.1.0 什么时候发布的？",
       "expected": [
-        "mem-e16a4240-6f50-4477-948d-47a23dff40d2"
+        "mem-5fbe9156-ba59-47c4-8ce5-6622e99783c5"
       ],
       "got": [
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e"
       ],
       "recall": 0,
       "false_positive": 1
@@ -261,7 +261,7 @@
       "should_search": true,
       "question": "v0.1.1 准备加什么？",
       "expected": [
-        "mem-11e639df-3292-43f7-bd6b-5a2a6d100de5"
+        "mem-c09a7b50-a1f8-42f4-9ba3-0c36c92378e1"
       ],
       "got": [],
       "recall": 0,
@@ -273,7 +273,7 @@
       "should_search": true,
       "question": "项目 alpha 哪天验收？",
       "expected": [
-        "mem-5e9c5641-08de-4154-87c6-11b7ca0c6aee"
+        "mem-57480430-16ba-4aed-8d3b-e61ec80c86f7"
       ],
       "got": [],
       "recall": 0,
@@ -285,10 +285,10 @@
       "should_search": true,
       "question": "项目 beta 用什么存储？",
       "expected": [
-        "mem-435393bd-8dd9-4317-a755-f27570866060"
+        "mem-6a57d0d2-8214-4ecc-abf1-51041fc0c781"
       ],
       "got": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "recall": 0,
       "false_positive": 1
@@ -299,10 +299,10 @@
       "should_search": true,
       "question": "profile 目录环境变量是什么？",
       "expected": [
-        "mem-9c03211f-6b43-4951-a928-fa006eb57ef1"
+        "mem-7a3dae2a-2b7e-426f-b44c-8918224636f0"
       ],
       "got": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "recall": 0,
       "false_positive": 1
@@ -314,9 +314,9 @@
       "question": "旧规则说记忆文件放安装目录，现在还对吗？",
       "expected": [],
       "got": [
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee",
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf",
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e",
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "recall": null,
       "false_positive": 3
@@ -328,8 +328,8 @@
       "question": "每轮自动注入全部记忆的旧决策还有效吗？",
       "expected": [],
       "got": [
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481",
-        "mem-81f02d11-0d5c-400e-b9e0-6a758db930fc"
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf",
+        "mem-0e91fc78-2957-4636-9a59-b74059d6bcbb"
       ],
       "recall": null,
       "false_positive": 2
@@ -341,7 +341,7 @@
       "question": "发布前不跑审计这条还生效吗？",
       "expected": [],
       "got": [
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e"
       ],
       "recall": null,
       "false_positive": 1
@@ -352,10 +352,10 @@
       "should_search": true,
       "question": "发布前到底要不要审计？",
       "expected": [
-        "mem-fc57dee5-e549-4b17-b165-3a12cb44e47f"
+        "mem-ee240bf9-c5f0-4189-8cb6-e59ae47dcb2b"
       ],
       "got": [
-        "mem-8f368ce2-860a-4ef6-a5e2-f5cd8226c1ee"
+        "mem-a290a78f-52c8-4a3e-896e-b7a4fada0e4e"
       ],
       "recall": 0,
       "false_positive": 1
@@ -366,11 +366,11 @@
       "should_search": true,
       "question": "记忆库默认目录是安装目录吗？",
       "expected": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf"
       ],
       "got": [
-        "mem-4d593350-c81c-4544-b07e-bede05fb049e",
-        "mem-d5967b3f-bc93-4c9c-a033-917ff0382481"
+        "mem-a2aeaca7-d171-4e94-ba60-dca50d17dadf",
+        "mem-b7de2b47-7e31-43ea-82b4-c9795553b8bf"
       ],
       "recall": 1,
       "false_positive": 1

@@ -1,7 +1,7 @@
 # Hanlin retrieval baseline
 
 - Dataset: 30 questions, 23 answerable, top-5
-- Core: ../_v010/core/index.mjs
+- Core: v0.1.0 core (b85dbff)
 - Recall@5: 0.391
 - False-positive entries: 20
 - Required-retrieval rate (fixed policy): 86.7%

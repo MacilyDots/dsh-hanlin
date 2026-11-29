@@ -86,7 +86,7 @@
     - id: dsh-hanlin
       name: dsh-hanlin
       config:
-        dataDir: ''   # 留空 = 当前 profile 的 DSH_PROFILE_DIR/hanlin-data
+        dataDir: ''   # 留空 = 当前 profile 的 profileContext.dir/hanlin-data（无该服务时使用 DSH_PROFILE_DIR）
         projectRoots: []
         uiEnabled: true
         memoryMode: builtin
@@ -141,4 +141,3 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 ## 许可
 
 [MIT](LICENSE)
-

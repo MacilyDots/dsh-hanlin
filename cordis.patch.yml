@@ -1,5 +1,5 @@
 # 发布模板：不要在仓库里写作者本机路径。
-# dataDir 留空时，插件使用当前 profile 的 DSH_PROFILE_DIR/hanlin-data；显式配置优先。
+# dataDir 留空时，插件使用当前 profile 的 profileContext.dir/hanlin-data（无该服务时使用 DSH_PROFILE_DIR）；显式配置优先。
 - insert:
     - id: dsh-hanlin
       name: dsh-hanlin

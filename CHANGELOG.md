@@ -2,7 +2,7 @@
 
 ## 0.1.1
 
-- 默认数据目录按 profile 隔离：`DSH_PROFILE_DIR/hanlin-data`；显式 `dataDir` 优先，不回退 `cwd`。
+- 默认数据目录按 profile 隔离：`profileContext.dir/hanlin-data（无该服务时使用 DSH_PROFILE_DIR）`；显式 `dataDir` 优先，不回退 `cwd`。
 - 首次创建、权限不足、路径冲突给出明确诊断。
 - `uiEnabled` 现在同时控制管理 API 与页面状态；关闭时不注册管理路由，核心记忆工具仍可用。
 - CLI 必须显式传 `--data-dir`，不再默认 `cwd`；`LOCK_HELD` 输出 UI / 退出 DSH 的友好提示。

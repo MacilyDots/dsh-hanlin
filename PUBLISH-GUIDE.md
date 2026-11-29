@@ -107,5 +107,5 @@ deepseek-harness dsh-plugin cordis-plugin ai-memory bitemporal local-first knowl
 ## 注意
 
 - 本包版本为 `0.1.1`；不要覆盖已发布的 `0.1.0`。
-- `cordis.patch.yml` 的 `dataDir` 故意留空：默认使用 `DSH_PROFILE_DIR/hanlin-data`，显式配置优先。
+- `cordis.patch.yml` 的 `dataDir` 故意留空：默认使用 `profileContext.dir/hanlin-data（无该服务时使用 DSH_PROFILE_DIR）`，显式配置优先。
 - 现有 profile 若写死 `uiEnabled: false`，升级后 UI 会按设计关闭；需要 UI 时改为 `true` 并重启 DSH。
