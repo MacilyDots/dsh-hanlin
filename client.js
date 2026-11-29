@@ -1,0 +1,1053 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-hanlin',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
+    const STYLE_ID = 'dsh-hanlin-ui-style'
+    const STYLE_CSS = `
+.hl-wrap {
+  --hl-bg: var(--ldr-bg, #f7f3eb);
+  --hl-surface: var(--ldr-surface, #fffdf8);
+  --hl-card: var(--ldr-surface, #fffdf8);
+  --hl-fg: var(--ldr-fg, #241f1a);
+  --hl-muted: var(--ldr-muted, #6f665b);
+  --hl-border: var(--ldr-border, rgba(36, 31, 26, 0.1));
+  --hl-accent: var(--ldr-accent, #b03a2e);
+  --hl-accent-soft: var(--ldr-accent-bg, rgba(176, 58, 46, 0.08));
+  --hl-ok: var(--ldr-ok, #176f54);
+  --hl-ok-soft: var(--ldr-ok-bg, rgba(23, 111, 84, 0.09));
+  --hl-warn: var(--ldr-warn, #a96712);
+  --hl-warn-soft: var(--ldr-warn-bg, rgba(169, 103, 18, 0.09));
+  --hl-danger: var(--ldr-accent, #b03a2e);
+  --hl-danger-soft: var(--ldr-accent-bg, rgba(176, 58, 46, 0.08));
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 18px 24px 128px;
+  color: var(--hl-fg);
+  background: var(--hl-bg);
+  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-color-scheme: dark) {
+  .hl-wrap {
+    --hl-bg: var(--ldr-bg, #171310);
+    --hl-surface: var(--ldr-surface, #211c18);
+    --hl-card: var(--ldr-surface, #211c18);
+    --hl-fg: var(--ldr-fg, #eee7dc);
+    --hl-muted: var(--ldr-muted, #b0a397);
+    --hl-border: var(--ldr-border, rgba(245, 235, 220, 0.1));
+    --hl-accent: var(--ldr-accent, #e2735e);
+    --hl-accent-soft: var(--ldr-accent-bg, rgba(226, 115, 94, 0.14));
+    --hl-ok: var(--ldr-ok, #38bd90);
+    --hl-ok-soft: var(--ldr-ok-bg, rgba(56, 189, 144, 0.12));
+    --hl-warn: var(--ldr-warn, #e6ab4d);
+    --hl-warn-soft: var(--ldr-warn-bg, rgba(230, 171, 77, 0.12));
+    --hl-danger: var(--ldr-accent, #e2735e);
+    --hl-danger-soft: var(--ldr-accent-bg, rgba(226, 115, 94, 0.14));
+  }
+}
+.hl-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hl-border);
+}
+.hl-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hl-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.hl-sub {
+  font-size: 11px;
+  color: var(--hl-muted);
+  letter-spacing: 0.08em;
+}
+.hl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--hl-surface);
+  border: 1px solid var(--hl-border);
+  color: var(--hl-muted);
+}
+.hl-pill.warn {
+  background: var(--hl-warn-soft);
+  border-color: transparent;
+  color: var(--hl-warn);
+}
+.hl-pill.ok {
+  background: var(--hl-ok-soft);
+  border-color: transparent;
+  color: var(--hl-ok);
+}
+.hl-pill.accent {
+  background: var(--hl-accent-soft);
+  border-color: transparent;
+  color: var(--hl-accent);
+}
+.hl-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--hl-border);
+  background: var(--hl-card);
+  color: var(--hl-fg);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.hl-btn:hover:not(:disabled) {
+  background: var(--hl-surface);
+}
+.hl-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.hl-btn.primary {
+  background: var(--hl-accent);
+  border-color: var(--hl-accent);
+  color: #ffffff;
+}
+.hl-btn.primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+.hl-btn.sm {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+.hl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+.hl-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid var(--hl-border);
+}
+.hl-tab {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--hl-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hl-tab.on {
+  background: transparent;
+  border-bottom-color: var(--hl-accent);
+  color: var(--hl-fg);
+  font-weight: 600;
+}
+.hl-search-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  max-width: 440px;
+}
+.hl-input, .hl-select, .hl-textarea {
+  box-sizing: border-box;
+  border: 1px solid var(--hl-border);
+  border-radius: 6px;
+  background: var(--hl-card);
+  color: var(--hl-fg);
+  font: inherit;
+  font-size: 12px;
+}
+.hl-input, .hl-select {
+  height: 28px;
+  padding: 0 10px;
+}
+.hl-select.sm {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+.hl-input {
+  width: 100%;
+}
+.hl-textarea {
+  width: 100%;
+  min-height: 68px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+.hl-batch-bar {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hl-border);
+  background: var(--hl-surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+.hl-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.hl-drawer {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid var(--hl-border);
+  background: var(--hl-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hl-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hl-form-row > * {
+  flex: 1 1 140px;
+}
+.hl-error {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: var(--hl-danger-soft);
+  color: var(--hl-danger);
+  font-size: 12px;
+}
+.hl-list {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.hl-card {
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--hl-border);
+  background: var(--hl-card);
+  box-shadow: 0 1px 2px var(--ldr-shadow, rgba(35, 31, 27, 0.06));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hl-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hl-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.hl-time {
+  font-size: 11px;
+  color: var(--hl-muted);
+}
+.hl-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--hl-muted);
+}
+@media (max-width: 640px) {
+  .hl-wrap { padding: 12px 12px 128px; }
+  .hl-list { grid-template-columns: 1fr; }
+}
+.hl-card-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+.hl-card-body {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  color: var(--hl-fg);
+}
+.hl-classify-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--hl-surface);
+  font-size: 11px;
+  color: var(--hl-muted);
+}
+.hl-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+.hl-meta {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  color: var(--hl-muted);
+}
+.hl-detail {
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--hl-surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--hl-muted);
+}
+.hl-empty {
+  grid-column: 1 / -1;
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--hl-muted);
+  border: 1px dashed var(--hl-border);
+  border-radius: 8px;
+}
+`
+
+    function ensureStyle() {
+      if (typeof document === 'undefined') return
+      const existing = document.getElementById(STYLE_ID)
+      if (existing) {
+        if (existing.textContent !== STYLE_CSS) existing.textContent = STYLE_CSS
+        return
+      }
+      const el = document.createElement('style')
+      el.id = STYLE_ID
+      el.textContent = STYLE_CSS
+      document.head.appendChild(el)
+    }
+
+    function scrollPanelToTop(root) {
+      if (!root) return
+      root.scrollTop = 0
+      const header = root.querySelector('[data-hanlin-header]')
+      if (header && typeof header.scrollIntoView === 'function') {
+        header.scrollIntoView({ block: 'start', inline: 'nearest' })
+      }
+      let node = root.parentElement
+      while (node && node !== document.body && node !== document.documentElement) {
+        const overflowY = getComputedStyle(node).overflowY
+        if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') && node.scrollHeight > node.clientHeight + 1) {
+          node.scrollTop = 0
+          break
+        }
+        node = node.parentElement
+      }
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(`/api/dsh-hanlin${path}`, {
+        credentials: 'same-origin',
+        headers: options.body ? { 'content-type': 'application/json' } : undefined,
+        ...options,
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || data?.message || data?.code || `HTTP ${res.status}`)
+      }
+      return data
+    }
+
+    const STATUS_LABELS = {
+      candidate: '待审核',
+      active: '已生效',
+      superseded: '已替代',
+      archived: '已归档',
+      invalid: '已失效',
+    }
+
+    const LAYER_LABELS = {
+      M0: 'M0 底档',
+      M1: 'M1 随记',
+      M2: 'M2 实录',
+      M3: 'M3 决议',
+      M4: 'M4 律令',
+    }
+
+    const KIND_LABELS = {
+      Fact: '事实',
+      Decision: '决策',
+      Claim: '主张',
+      Hypothesis: '假设',
+      Verdict: '决策',
+      Rule: '律令',
+    }
+    const kindLabel = (layer, kind) => (layer === 'M4' ? '律令' : (KIND_LABELS[kind] || kind || '未标注'))
+
+    function suggestLocally(title = '', content = '') {
+      const text = `${title} ${content}`
+      if (/(禁止|必须|永远不要|切勿|严禁|规则|约定|偏好|规范|纪律|不得)/.test(text)) {
+        return { layer: 'M4', kind: 'Rule', reason: '含规则/约束语义' }
+      }
+      if (/(决定|裁决|选用|方案|架构|弃用|替代|切换|采用|结论)/.test(text)) {
+        return { layer: 'M3', kind: 'Decision', reason: '含决策/方案语义' }
+      }
+      if (/(待办|进度|下一步|当前任务|临时|正在)/.test(text)) {
+        return { layer: 'M1', kind: 'Claim', reason: '含短期任务/进度语义' }
+      }
+      return { layer: 'M2', kind: 'Fact', reason: '项目事实/技术根因' }
+    }
+
+    const STATUS_TABS = [
+      { id: 'all', label: '全部' },
+      { id: 'candidate', label: '待审核' },
+      { id: 'active', label: '已生效' },
+      { id: 'locked', label: '已锁定' },
+      { id: 'archived', label: '已归档' },
+    ]
+
+    function formatTime(ts) {
+      if (!Number.isSafeInteger(ts) || ts <= 0) return '-'
+      try {
+        return new Date(ts).toLocaleString('zh-CN', { hour12: false })
+      } catch {
+        return String(ts)
+      }
+    }
+
+    function defaultDraftFor(r) {
+      const sug = r.suggested || {}
+      const layer = sug.layer || r.layer || 'M2'
+      const kind = sug.kind || r.kind || r.type || 'Fact'
+      const scope = layer === 'M4' && (r.scope === 'global' || sug.layer === 'M4') ? (r.scope || 'project') : 'project'
+      return { layer, kind, scope }
+    }
+
+    function HanlinView() {
+      ensureStyle()
+      const rootRef = React.useRef(null)
+      const [statusFilter, setStatusFilter] = React.useState('all')
+      const [layerFilter, setLayerFilter] = React.useState('')
+      const [q, setQ] = React.useState('')
+      const [rows, setRows] = React.useState([])
+      const [counts, setCounts] = React.useState({ active: 0, candidate: 0, locked: 0, archived: 0, superseded: 0, invalid: 0 })
+      const [total, setTotal] = React.useState(0)
+      const [projectRoots, setProjectRoots] = React.useState([])
+      const [loading, setLoading] = React.useState(false)
+      const [busyId, setBusyId] = React.useState(null)
+      const [error, setError] = React.useState('')
+      const [expanded, setExpanded] = React.useState({})
+      const [detailIds, setDetailIds] = React.useState({})
+      const [selectedIds, setSelectedIds] = React.useState({})
+      const [drafts, setDrafts] = React.useState({})
+      const [reviseTarget, setReviseTarget] = React.useState(null)
+      const [reviseContent, setReviseContent] = React.useState('')
+      const [reviseReason, setReviseReason] = React.useState('')
+      const [editTarget, setEditTarget] = React.useState(null)
+      const [editTitle, setEditTitle] = React.useState('')
+      const [editContent, setEditContent] = React.useState('')
+      const [showCreate, setShowCreate] = React.useState(false)
+      const [createLayer, setCreateLayer] = React.useState('M2')
+      const [createKind, setCreateKind] = React.useState('Fact')
+      const [createScope, setCreateScope] = React.useState('project')
+      const [createProjectId, setCreateProjectId] = React.useState('')
+      const [createTitle, setCreateTitle] = React.useState('')
+      const [createContent, setCreateContent] = React.useState('')
+
+      const load = React.useCallback(async (opts = {}) => {
+        const nextStatus = opts.status ?? statusFilter
+        const nextLayer = opts.layer ?? layerFilter
+        const nextQ = opts.q ?? q
+        setLoading(true)
+        setError('')
+        try {
+          const params = new URLSearchParams()
+          if (nextStatus) params.set('status', nextStatus)
+          if (nextLayer) params.set('layer', nextLayer)
+          if (nextQ.trim()) params.set('q', nextQ.trim())
+          params.set('limit', '100')
+          const [listRes, statusRes] = await Promise.all([
+            api(`/list?${params.toString()}`),
+            api('/status').catch(() => null),
+          ])
+          const list = Array.isArray(listRes.entries) ? listRes.entries : []
+          setRows(list)
+          setDrafts((prev) => {
+            const next = { ...prev }
+            for (const item of list) {
+              if (item.status === 'candidate' && !next[item.id]) {
+                next[item.id] = defaultDraftFor(item)
+              }
+            }
+            return next
+          })
+          setSelectedIds((prev) => {
+            const candidateSet = new Set(list.filter((x) => x.status === 'candidate').map((x) => x.id))
+            const next = {}
+            for (const id of Object.keys(prev)) {
+              if (prev[id] && candidateSet.has(id)) next[id] = true
+            }
+            return next
+          })
+          if (listRes.counts) setCounts(listRes.counts)
+          setTotal(Number(listRes.total) || 0)
+          if (statusRes?.projectRoots) {
+            setProjectRoots(statusRes.projectRoots)
+            setCreateProjectId((prev) => prev || (statusRes.projectRoots[0]?.projectId ?? ''))
+          }
+        } catch (e) {
+          setError(`加载失败：${String(e?.message ?? e)}（若刚更新插件，请刷新页面或重启 DSH）`)
+        } finally {
+          setLoading(false)
+        }
+      }, [statusFilter, layerFilter, q])
+
+      React.useEffect(() => { load() }, [statusFilter, layerFilter])
+
+      React.useLayoutEffect(() => {
+        scrollPanelToTop(rootRef.current)
+      }, [])
+
+      const runAction = async (id, path, payload) => {
+        setBusyId(id)
+        setError('')
+        try {
+          await api(path, { method: 'POST', body: JSON.stringify({ ...payload, confirm: true }) })
+          await load()
+        } catch (e) {
+          setError(String(e?.message ?? e))
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const saveCandidateEdit = async (row, draft) => {
+        if (!editContent.trim()) { setError('记忆正文不能为空'); return }
+        setBusyId(row.id)
+        setError('')
+        try {
+          await api('/verify', {
+            method: 'POST',
+            body: JSON.stringify({
+              id: row.id,
+              title: editTitle.trim() || undefined,
+              content: editContent.trim(),
+              layer: draft.layer,
+              kind: draft.kind,
+              scope: draft.layer === 'M4' ? draft.scope : 'project',
+              reason: 'ui edit candidate and verify',
+              confirm: true,
+            }),
+          })
+          setEditTarget(null)
+          await load()
+        } catch (e) {
+          setError(String(e?.message ?? e))
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const candidateRows = rows.filter((r) => r.status === 'candidate')
+      const chosenIds = candidateRows.map((r) => r.id).filter((id) => selectedIds[id] === true)
+      const allCandidatesSelected = candidateRows.length > 0 && chosenIds.length === candidateRows.length
+
+      const toggleSelectAll = (checked) => {
+        const next = {}
+        if (checked) {
+          for (const r of candidateRows) next[r.id] = true
+        }
+        setSelectedIds(next)
+      }
+
+      const runBatchVerify = async () => {
+        if (chosenIds.length === 0) return
+        setBusyId('__batch__')
+        setError('')
+        try {
+          const items = chosenIds.map((id) => {
+            const row = candidateRows.find((r) => r.id === id)
+            const d = drafts[id] || (row ? defaultDraftFor(row) : {})
+            return {
+              id,
+              layer: d.layer,
+              kind: d.kind,
+              scope: d.layer === 'M4' ? d.scope : 'project',
+              reason: 'ui batch verify',
+            }
+          })
+          const res = await api('/verify-batch', { method: 'POST', body: JSON.stringify({ items, confirm: true }) })
+          if (res.failed > 0) {
+            setError(`批量确认完成：成功 ${res.succeeded} 条，失败 ${res.failed} 条`)
+          }
+          setSelectedIds({})
+          await load()
+        } catch (e) {
+          setError(String(e?.message ?? e))
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const submitCreate = async (ev) => {
+        ev.preventDefault()
+        if (!createContent.trim()) { setError('记忆正文不能为空'); return }
+        setBusyId('__create__')
+        setError('')
+        try {
+          await api('/entry', {
+            method: 'POST',
+            body: JSON.stringify({
+              layer: createLayer,
+              kind: createKind,
+              scope: createScope,
+              projectId: createScope === 'global' ? undefined : (createProjectId.trim() || undefined),
+              title: createTitle.trim() || undefined,
+              content: createContent.trim(),
+              confirm: true,
+            }),
+          })
+          setCreateTitle('')
+          setCreateContent('')
+          setShowCreate(false)
+          await load()
+        } catch (e) {
+          setError(String(e?.message ?? e))
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const submitRevise = async (entry) => {
+        if (!reviseContent.trim()) { setError('修正后的内容不能为空'); return }
+        await runAction(entry.id, '/supersede', {
+          id: entry.id,
+          layer: entry.layer,
+          kind: entry.kind ?? entry.type,
+          title: entry.title,
+          projectId: entry.projectId,
+          scope: entry.scope,
+          content: reviseContent.trim(),
+          reason: reviseReason.trim() || 'ui revision',
+        })
+        setReviseTarget(null)
+        setReviseContent('')
+        setReviseReason('')
+      }
+
+      const totalCount = (counts.active || 0) + (counts.candidate || 0) + (counts.superseded || 0) + (counts.archived || 0) + (counts.invalid || 0)
+      const createSuggestion = createContent.trim() ? suggestLocally(createTitle, createContent) : null
+
+      return h('div', { className: 'hl-wrap', ref: rootRef },
+        h('div', { className: 'hl-header', 'data-hanlin-header': '1' },
+          h('div', { className: 'hl-title-row' },
+            h('h2', { className: 'hl-title' }, '翰林院'),
+            h('span', { className: 'hl-sub' }, '记忆复核'),
+            h('span', { className: 'hl-pill' }, `总计 ${totalCount}`),
+            h('span', { className: 'hl-pill ok' }, `已生效 ${counts.active || 0}`),
+            h('span', { className: `hl-pill${(counts.candidate || 0) > 0 ? ' warn' : ''}` }, `待审核 ${counts.candidate || 0}`),
+            h('span', { className: 'hl-pill accent' }, `已锁定 ${counts.locked || 0}`)),
+          h('div', { className: 'hl-actions' },
+            h('button', {
+              type: 'button',
+              className: 'hl-btn primary',
+              onClick: () => setShowCreate((v) => !v),
+            }, showCreate ? '收起新建' : '新建记忆'),
+            h('button', {
+              type: 'button',
+              className: 'hl-btn',
+              disabled: loading,
+              onClick: () => load(),
+            }, loading ? '刷新中...' : '刷新'))),
+
+        showCreate ? h('form', { className: 'hl-drawer', onSubmit: submitCreate },
+          h('div', { className: 'hl-form-row' },
+            h('select', {
+              className: 'hl-select',
+              value: createLayer,
+              onChange: (e) => {
+                const v = e.target.value
+                setCreateLayer(v)
+                if (v === 'M4') setCreateKind('Rule')
+                else if (createKind === 'Rule') setCreateKind('Fact')
+              },
+            },
+              h('option', { value: 'M0' }, 'M0 · 底档'),
+              h('option', { value: 'M1' }, 'M1 · 随记'),
+              h('option', { value: 'M2' }, 'M2 · 实录'),
+              h('option', { value: 'M3' }, 'M3 · 决议'),
+              h('option', { value: 'M4' }, 'M4 · 律令')),
+            createLayer !== 'M4' ? h('select', {
+              className: 'hl-select',
+              value: createKind,
+              onChange: (e) => setCreateKind(e.target.value),
+            },
+              h('option', { value: 'Fact' }, KIND_LABELS.Fact),
+              h('option', { value: 'Decision' }, KIND_LABELS.Decision),
+              h('option', { value: 'Claim' }, KIND_LABELS.Claim),
+              h('option', { value: 'Hypothesis' }, KIND_LABELS.Hypothesis)) : null,
+            h('select', {
+              className: 'hl-select',
+              value: createScope,
+              onChange: (e) => setCreateScope(e.target.value),
+            },
+              h('option', { value: 'project' }, '作用域：项目内'),
+              h('option', { value: 'global' }, '作用域：全局（仅 M4 有效）')),
+            createScope === 'project'
+              ? h('input', {
+                className: 'hl-input',
+                value: createProjectId,
+                onChange: (e) => setCreateProjectId(e.target.value),
+                placeholder: projectRoots[0]?.projectId ? `项目 ID（如 ${projectRoots[0].projectId}）` : '项目 ID（可选）',
+              })
+              : null),
+          h('input', {
+            className: 'hl-input',
+            value: createTitle,
+            onChange: (e) => setCreateTitle(e.target.value),
+            placeholder: '标题（可选，最多 160 字）',
+          }),
+          h('textarea', {
+            className: 'hl-textarea',
+            value: createContent,
+            onChange: (e) => setCreateContent(e.target.value),
+            placeholder: '输入权威记忆正文（最多 2000 字）',
+          }),
+          createSuggestion ? h('div', { className: 'hl-classify-bar' },
+            h('span', null, `自动判断：${LAYER_LABELS[createSuggestion.layer] || createSuggestion.layer}${createSuggestion.layer === 'M4' ? '' : ` · ${kindLabel(createSuggestion.layer, createSuggestion.kind)}`}（${createSuggestion.reason}）`),
+            (createLayer !== createSuggestion.layer || createKind !== createSuggestion.kind) ? h('button', {
+              type: 'button',
+              className: 'hl-btn sm',
+              onClick: () => {
+                setCreateLayer(createSuggestion.layer)
+                setCreateKind(createSuggestion.kind)
+              },
+            }, '采纳建议') : h('span', null, '✓ 已匹配')) : null,
+          h('div', { className: 'hl-actions' },
+            h('button', { type: 'submit', className: 'hl-btn primary', disabled: busyId === '__create__' }, busyId === '__create__' ? '保存中...' : '确认保存'),
+            h('button', { type: 'button', className: 'hl-btn', onClick: () => setShowCreate(false) }, '取消'))) : null,
+
+        h('div', { className: 'hl-toolbar' },
+          h('div', { className: 'hl-tabs' },
+            STATUS_TABS.map((t) => h('button', {
+              key: t.id,
+              type: 'button',
+              className: `hl-tab${statusFilter === t.id ? ' on' : ''}`,
+              onClick: () => setStatusFilter(t.id),
+            }, t.label))),
+          h('div', { className: 'hl-search-group' },
+            h('input', {
+              className: 'hl-input',
+              value: q,
+              onChange: (e) => setQ(e.target.value),
+              onKeyDown: (e) => { if (e.key === 'Enter') load({ q: e.currentTarget.value }) },
+              placeholder: '检索关键词或记忆 ID，回车搜索',
+            }),
+            h('select', {
+              className: 'hl-select',
+              style: { width: 108, flexShrink: 0 },
+              value: layerFilter,
+              onChange: (e) => setLayerFilter(e.target.value),
+            },
+              h('option', { value: '' }, '全部层级'),
+              h('option', { value: 'M0' }, 'M0 底档'),
+              h('option', { value: 'M1' }, 'M1 随记'),
+              h('option', { value: 'M2' }, 'M2 实录'),
+              h('option', { value: 'M3' }, 'M3 决议'),
+              h('option', { value: 'M4' }, 'M4 律令')),
+            h('button', { type: 'button', className: 'hl-btn', onClick: () => load() }, '搜索'))),
+
+        h('div', { className: 'hl-note' }, '层级表示用途（底档/随记/实录/决议/律令），类型表示性质（事实/决策/主张/假设）；M4 固定为律令。'),
+
+        candidateRows.length > 0 ? h('div', { className: 'hl-batch-bar' },
+          h('label', { className: 'hl-check-label' },
+            h('input', {
+              type: 'checkbox',
+              checked: allCandidatesSelected,
+              onChange: (e) => toggleSelectAll(e.target.checked),
+            }),
+            h('span', null, `全选当前页待审核 (${candidateRows.length}) · 默认已按规则预填建议分层`)),
+          h('div', { className: 'hl-actions' },
+            h('button', {
+              type: 'button',
+              className: 'hl-btn primary sm',
+              disabled: chosenIds.length === 0 || busyId === '__batch__',
+              onClick: runBatchVerify,
+            }, busyId === '__batch__' ? '确认中...' : `批量确认所选 (${chosenIds.length})`))) : null,
+
+        error ? h('div', { className: 'hl-error', role: 'status' }, error) : null,
+
+        h('div', { className: 'hl-list' },
+          rows.length === 0 && !loading
+            ? h('div', { className: 'hl-empty' }, q.trim() ? '没有匹配的记忆条目' : `当前筛选下暂无记忆（共 ${total} 条匹配）`)
+            : null,
+          rows.map((r) => {
+            const isExpanded = expanded[r.id] === true
+            const showDetail = detailIds[r.id] === true
+            const longText = (r.content || '').length > 180
+            const displayText = longText && !isExpanded ? `${r.content.slice(0, 180)}...` : r.content
+            const isBusy = busyId === r.id
+            const titleTrim = (r.title || '').trim()
+            const contentTrim = (r.content || '').trim()
+            const showDistinctTitle = Boolean(titleTrim) && titleTrim !== contentTrim && !contentTrim.startsWith(titleTrim)
+            const draft = drafts[r.id] || defaultDraftFor(r)
+            const setDraft = (patch) => setDrafts((prev) => ({ ...prev, [r.id]: { ...draft, ...patch } }))
+
+            return h('div', { key: r.id, className: 'hl-card' },
+              h('div', { className: 'hl-card-head' },
+                h('div', { className: 'hl-badges' },
+                  r.status === 'candidate' ? h('input', {
+                    type: 'checkbox',
+                    checked: selectedIds[r.id] === true,
+                    onChange: (e) => setSelectedIds((prev) => ({ ...prev, [r.id]: e.target.checked })),
+                  }) : null,
+                  h('span', { className: 'hl-pill' }, LAYER_LABELS[r.layer] || r.layer),
+                  r.layer !== 'M4' ? h('span', { className: 'hl-pill' }, kindLabel(r.layer, r.kind || r.type)) : null,
+                  h('span', {
+                    className: `hl-pill${r.status === 'active' ? ' ok' : r.status === 'candidate' ? ' warn' : ''}`,
+                  }, STATUS_LABELS[r.status] || r.status),
+                  r.locked ? h('span', { className: 'hl-pill accent' }, '已锁定') : null,
+                  r.scope === 'global' ? h('span', { className: 'hl-pill' }, '全局') : null,
+                  r.projectId ? h('span', { className: 'hl-pill' }, r.projectId) : null),
+                h('span', { className: 'hl-time' }, `更新于 ${formatTime(r.updatedAt)}`)),
+
+              showDistinctTitle ? h('div', { className: 'hl-card-title' }, r.title) : null,
+              h('div', { className: 'hl-card-body' },
+                displayText,
+                longText ? h('button', {
+                  type: 'button',
+                  className: 'hl-btn sm',
+                  style: { marginLeft: 8 },
+                  onClick: () => setExpanded((prev) => ({ ...prev, [r.id]: !isExpanded })),
+                }, isExpanded ? '收起' : '展开全文') : null),
+
+              editTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
+                h('div', { className: 'hl-meta', style: { marginBottom: 4 } }, '编辑候选（保存后立即确认生效）'),
+                h('input', {
+                  className: 'hl-input',
+                  value: editTitle,
+                  placeholder: '标题（可选）',
+                  onChange: (e) => setEditTitle(e.target.value),
+                }),
+                h('textarea', {
+                  className: 'hl-textarea',
+                  value: editContent,
+                  placeholder: '记忆正文',
+                  onChange: (e) => setEditContent(e.target.value),
+                }),
+                h('div', { className: 'hl-actions', style: { marginTop: 6 } },
+                  h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm primary',
+                    disabled: isBusy,
+                    onClick: () => saveCandidateEdit(r, draft),
+                  }, isBusy ? '保存中...' : '保存并确认生效'),
+                  h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => { setEditTarget(null); setError('') },
+                  }, '取消'))) : null,
+
+              r.status === 'candidate' ? h('div', { className: 'hl-classify-bar' },
+                h('span', null, r.suggested
+                  ? (r.suggested.layer === 'M4'
+                    ? `建议 ${LAYER_LABELS.M4}（${r.suggested.reason}）`
+                    : `建议 ${LAYER_LABELS[r.suggested.layer] || r.suggested.layer} · ${kindLabel(r.suggested.layer, r.suggested.kind)}（${r.suggested.reason}）`)
+                  : '归类：'),
+                h('select', {
+                  className: 'hl-select sm',
+                  value: draft.layer,
+                  onChange: (e) => {
+                    const nextLayer = e.target.value
+                    setDraft({ layer: nextLayer, kind: nextLayer === 'M4' ? 'Rule' : (draft.kind === 'Rule' ? 'Fact' : draft.kind) })
+                  },
+                },
+                  h('option', { value: 'M1' }, 'M1 随记'),
+                  h('option', { value: 'M2' }, 'M2 实录'),
+                  h('option', { value: 'M3' }, 'M3 决议'),
+                  h('option', { value: 'M4' }, 'M4 律令')),
+                draft.layer !== 'M4' ? h('select', {
+                  className: 'hl-select sm',
+                  value: draft.kind,
+                  onChange: (e) => setDraft({ kind: e.target.value }),
+                },
+                  h('option', { value: 'Fact' }, KIND_LABELS.Fact),
+                  h('option', { value: 'Decision' }, KIND_LABELS.Decision),
+                  h('option', { value: 'Claim' }, KIND_LABELS.Claim),
+                  h('option', { value: 'Hypothesis' }, KIND_LABELS.Hypothesis)) : h('span', { className: 'hl-meta' }, '律令（M4 固定）'),
+                draft.layer === 'M4' ? h('select', {
+                  className: 'hl-select sm',
+                  value: draft.scope,
+                  onChange: (e) => setDraft({ scope: e.target.value }),
+                },
+                  h('option', { value: 'project' }, '项目内'),
+                  h('option', { value: 'global' }, '全局生效')) : null) : null,
+
+              h('div', { className: 'hl-card-foot' },
+                h('span', { className: 'hl-meta' }, `${r.id} · ${r.actor || 'user'} · v${r.version || 1}`),
+                h('div', { className: 'hl-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    onClick: () => setDetailIds((prev) => ({ ...prev, [r.id]: !showDetail })),
+                  }, showDetail ? '隐藏详情' : '详情'),
+                  r.status === 'candidate' ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => {
+                      if (editTarget === r.id) {
+                        setEditTarget(null)
+                      } else {
+                        setEditTarget(r.id)
+                        setEditTitle(r.title || '')
+                        setEditContent(r.content || '')
+                      }
+                    },
+                  }, editTarget === r.id ? '取消编辑' : '编辑') : null,
+                  r.status === 'candidate' ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm primary',
+                    disabled: isBusy,
+                    onClick: () => runAction(r.id, '/verify', {
+                      id: r.id,
+                      layer: draft.layer,
+                      kind: draft.kind,
+                      scope: draft.layer === 'M4' ? draft.scope : 'project',
+                      reason: 'ui verify',
+                    }),
+                  }, '确认生效') : null,
+                  r.status === 'active' ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => runAction(r.id, '/lock', { id: r.id, locked: !r.locked, reason: r.locked ? 'ui unlock' : 'ui lock' }),
+                  }, r.locked ? '解锁' : '锁定') : null,
+                  r.status === 'active' && !r.locked ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => {
+                      if (reviseTarget === r.id) {
+                        setReviseTarget(null)
+                      } else {
+                        setReviseTarget(r.id)
+                        setReviseContent(r.content || '')
+                        setReviseReason('')
+                      }
+                    },
+                  }, reviseTarget === r.id ? '取消修正' : '修正') : null,
+                  (r.status === 'candidate' || r.status === 'active') && !r.locked ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => runAction(r.id, '/archive', { id: r.id, reason: 'ui archive' }),
+                  }, '归档') : null)),
+
+              reviseTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
+                h('textarea', {
+                  className: 'hl-textarea',
+                  value: reviseContent,
+                  onChange: (e) => setReviseContent(e.target.value),
+                  placeholder: '输入修正后的内容',
+                }),
+                h('input', {
+                  className: 'hl-input',
+                  value: reviseReason,
+                  onChange: (e) => setReviseReason(e.target.value),
+                  placeholder: '变更原因（Decision 必填，如：需求已变更）',
+                }),
+                h('div', { className: 'hl-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm primary',
+                    disabled: isBusy,
+                    onClick: () => submitRevise(r),
+                  }, '提交修正'),
+                  h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    onClick: () => setReviseTarget(null),
+                  }, '取消'))) : null,
+
+              showDetail ? h('pre', { className: 'hl-detail' }, JSON.stringify({
+                id: r.id,
+                logicalId: r.logicalId,
+                version: r.version,
+                supersedes: r.supersedes,
+                supersededBy: r.supersededBy,
+                verification: r.verification,
+                approval: r.approval,
+                approvedBy: r.approvedBy ?? null,
+                source: r.source,
+                validAt: formatTime(r.validAt),
+                invalidAt: formatTime(r.invalidAt),
+                createdAt: formatTime(r.createdAt),
+                archivedAt: formatTime(r.archivedAt),
+                expiredAt: formatTime(r.expiredAt),
+                changeReason: r.changeReason ?? null,
+              }, null, 2)) : null)
+          })))
+    }
+
+    return {
+      name: 'dsh-hanlin-ui',
+      inject: ['slots'],
+      apply(ctx) {
+        ctx.effect(() => ctx.slots.inject('conversation.view', () => ctx.slots.register({
+          name: 'conversation.view',
+          id: 'hanlin-memory',
+          order: 35,
+          label: () => '翰林',
+        }, HanlinView)), 'dsh-hanlin-ui: conversation tab')
+      },
+    }
+  },
+})

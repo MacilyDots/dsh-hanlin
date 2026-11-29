@@ -1,0 +1,57 @@
+{
+  "name": "dsh-hanlin",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Independent, human-governed memory plugin for DeepSeek Harness (DSH).",
+  "license": "MIT",
+  "author": "Macily Lei",
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "cordis-plugin",
+    "ai-memory",
+    "bitemporal",
+    "local-first",
+    "knowledge-management"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MacilyDots/dsh-hanlin.git"
+  },
+  "homepage": "https://github.com/MacilyDots/dsh-hanlin#readme",
+  "bugs": {
+    "url": "https://github.com/MacilyDots/dsh-hanlin/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "client.js",
+    "cordis.patch.yml",
+    "core/*.mjs",
+    "tools/*.mjs",
+    "locale/*.json",
+    "README.md",
+    "LICENSE",
+    "assets/*"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ],
+      "immediately": true
+    }
+  }
+}
