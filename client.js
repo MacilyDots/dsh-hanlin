@@ -1029,7 +1029,24 @@ window.__ModuleLoader__.load({
                     className: 'hl-btn sm',
                     disabled: isBusy,
                     onClick: () => runAction(r.id, '/archive', { id: r.id, reason: 'ui archive' }),
-                  }, '归档') : null)),
+                  }, '归档') : null,
+                  r.status === 'candidate' && !r.locked ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => runAction(r.id, '/reject', { id: r.id, reason: '用户拒绝候选' }),
+                  }, '拒绝') : null,
+                  ['archived', 'superseded', 'invalid'].includes(r.status) && !r.locked ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    disabled: isBusy,
+                    onClick: () => {
+                      const answer = globalThis.prompt?.('填写恢复理由；恢复会生成新候选并重新审核。')
+                      if (typeof answer === 'string' && answer.trim()) {
+                        void runAction(r.id, '/restore', { id: r.id, reason: answer.trim() })
+                      }
+                    },
+                  }, '提议恢复') : null)),
 
               reviseTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
                 h('textarea', {

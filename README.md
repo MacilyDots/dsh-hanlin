@@ -19,9 +19,17 @@
 3. **后台静默调模型**：空闲审查、每轮自动提取或后台压缩都会在无感知的情况下持续产生额外模型费用。
 4. **重型基础设施负担**：个人工作流并不需要单独维护向量数据库、embedding 服务或复杂的云端同步后端。
 
-**翰林院（`dsh-hanlin`）** 采用相反的设计哲学：用约 1,350 行零第三方依赖的纯 ESM 核心，把记忆的主权、可读性与成本控制权完整交还给用户。
+**翰林院（`dsh-hanlin`）** 使用零第三方依赖的纯 ESM 核心。记忆由用户审核，存储可直接读取，检索按需触发。
 
 ---
+
+## v0.2.0 更新
+
+- **王朝 Bridge 契约导出**。外部集成方可通过 `dsh-hanlin/bridge` 使用 Bridge v1。[王朝 Bridge 契约](HANLIN-BRIDGE-CONTRACT-v1.md)
+- **检索升级与算法切换**。默认沿用 0.1.1 的 `lexical-v1`（零退化），可将 `searchEngine` 设为 `bm25-v2` 启用新引擎。BM25 采用中文 bigram、词项加权和文档长度归一化，并对精确匹配的路径、命令、错误码和标识符加权。状态权重仅用于排序微调，最高为 1.10×。
+- **只读体检、去重与防复活**。`hanlin_memory_checkup` 提供重复项、过期生效项、候选积压、潜在冲突和统计信息，全程只读且无模型调用。模型重复提交与已生效条目完全相同的内容时，幂等返回既有条目。重提近期被人工拒绝的内容会返回 `RECENTLY_REJECTED`，重提已替代或已证伪的内容会返回 `REVIVAL_BLOCKED`。只有用户显式调用 `restore` 才能重新生成候选，仍需审核。`verify` 禁止直接复活已归档或已替代条目。
+
+冻结的 17 题评测中，`lexical-v1` 的 R@5 为 1.000、MRR 为 0.924；`bm25-v2` 的 R@5 为 0.957、MRR 为 0.935。合成语料的 100、1,000、10,000 条规模下，两者 R@5 均为 0.964；10,000 条时 `bm25-v2` 的 MRR 为 0.893（`lexical-v1` 为 0.857），热查询 p95 为 10.3 ms（`lexical-v1` 为 20.5 ms），误召回 82 条（`lexical-v1` 为 100 条）。依赖和后台模型调用仍为零。[检索评测报告](eval/reports/retrieval-ab.md)
 
 ## 核心设计：五层档案 × 四类性质
 
@@ -51,7 +59,7 @@
 ![翰林院待审核与批量确认](https://raw.githubusercontent.com/MacilyDots/dsh-hanlin/main/assets/hanlin-showcase-review.png)
 
 ### 1. 人机权责分离：AI 提草案，人掌终审权
-- 模型调用 `hanlin_memory_submit` 提交的所有记录**强制进入「待审核（`candidate`）」状态**，绝不自动进入日常检索。
+- 模型调用 `hanlin_memory_submit` 创建的记录均为**「待审核（`candidate`）」**，经用户确认生效后才进入日常检索。
 - 内置纯本地确定性规则 `suggestClassification`，在导入、新建或提交时自动建议所属层级（M1–M4）与类型，**0 额外模型调用**。
 - 只有经过用户可信上下文确认（`verify`）后，记忆才转为「已生效（`active`）」。
 - 支持**「已锁定（`locked`）」**：内核级程序门禁，AI 永远无法修改、覆盖、归档或解锁已锁定条目。
@@ -68,7 +76,7 @@
 
 ### 4. 单文件 JSON + 跨进程唯一写者
 - **纯本地存储**：单文件 `memory.json`（上限 5,000 条记忆 / 1,000 条审计日志），人类可读、易于备份与 Diff 审计。
-- **纯 JS 检索**：内置中英文 2-gram 分词、精确 ID 召回与关系边检索，无需 SQLite 或向量库。
+- **纯 JS 检索**。内置分词、精确 ID 召回与关系边检索，无需 SQLite 或向量库。
 - **跨进程事务安全**：基于 `canonicalDir`（含 Windows Junction 规范化）的跨进程文件锁、append-only 单调递增 Epoch Fencing、Copy-on-Write 原子落盘（`tmp + fsync + rename`），以及残留 `.tmp` 故障关闭（fail-closed）。
 
 ### 5. 原生桌面端「翰林」工作台
@@ -90,6 +98,7 @@
         projectRoots: []
         uiEnabled: true
         memoryMode: builtin
+        searchEngine: lexical-v1
 ```
 
 `dataDir` 留空时按 profile 隔离，不回退到 `cwd`、生产记忆目录或其他 profile。显式配置的已有目录会继续使用原有 `memory.json`，升级不会静默迁移数据。
@@ -100,6 +109,7 @@
 | `projectRoots` | 否 | 显式登记的项目根目录与 `projectId` 映射，按最长前缀匹配；未登记目录各自按 `cwd:<规范化路径>` 隔离，Git 根目录不会自动扩权。 |
 | `uiEnabled` | 否 | 默认 `true`；显式 `false` 时不注册管理 API，客户端页签只显示停用说明，核心记忆工具仍可用。 |
 | `memoryMode` | 否 | `builtin`（独立运行，默认）或 `hanlin-service`（由外部集成方经服务接口访问）。 |
+| `searchEngine` | 否 | `lexical-v1`（默认，0.1.1 原算法）或 `bm25-v2`（新引擎，支持中文 bigram、词项加权与精确锚点加权。在 10,000 条评测中 MRR 更高、p95 耗时更低，冻结的 17 题中有 1 条同义词查询漏召回）。 |
 
 ---
 
@@ -108,6 +118,17 @@
 ### 模型可用工具
 - `hanlin_memory_search`：按宿主可信 `sessionId` 与 `cwd` 派生项目范围，按需检索当前有效记忆（忽略模型自报的 `sessionId`/`cwd`/`projectId`）。
 - `hanlin_memory_submit`：以 1–3 句高密度格式提交候选记忆（保留路径、命令、参数、错误码等硬锚点），自动或手动指定 `layer` 与 `kind`。
+- `hanlin_memory_checkup`：只读检查重复项、过期生效项、候选积压、潜在冲突与统计；不写盘、不调用模型。
+
+### 管理 API
+
+以下在线管理路由在 `uiEnabled: true` 时可用。
+
+| 路由 | 用途 |
+|---|---|
+| `GET /api/dsh-hanlin/checkup` | 查看只读体检结果。 |
+| `POST /api/dsh-hanlin/reject` | 拒绝候选，需提供 `confirm`。 |
+| `POST /api/dsh-hanlin/restore` | 显式恢复为新候选，需提供 `confirm`。新候选仍需审核。 |
 
 ### 离线管理 CLI（DSH 停机维护 / 导入 / 恢复时使用）
 由于采用跨进程唯一写者锁，**DSH 运行期间请直接使用顶部「翰林」Tab 进行在线管理**；仅在 DSH 停机维护时使用 `tools/manage.mjs`。CLI 不会默认使用 `cwd`，必须显式传入 `--data-dir`；若提示 `LOCK_HELD`，说明宿主仍持有写锁，请改用翰林 UI 或完全退出 DSH 后重试。

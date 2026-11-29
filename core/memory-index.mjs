@@ -1,7 +1,7 @@
 // @ts-check
 // RATIONALE：本索引仅承载可重建的检索结构，不承载权威事实；授权版本变化即视为过期。
 // 支持双字中文、精确 ID、代码标识符、作用域过滤、有界关系边与双时态查询。
-import { tokenize, effectiveAt, knownAt } from './memory-model.mjs';
+import { tokenize, effectiveAt, knownAt, searchEntries } from './memory-model.mjs';
 
 export const INDEX_VERSION = 1;
 
@@ -76,6 +76,7 @@ export function queryIndex(entries, index, query = {}) {
     return true;
   };
   let candidates;
+  let ranked = false;
   if (!q) {
     candidates = entries.filter(scoped);
   } else {
@@ -83,13 +84,11 @@ export function queryIndex(entries, index, query = {}) {
     if (exact.length) {
       candidates = exact.filter(scoped);
     } else {
-      const tokens = tokenize(q).filter((t) => t.length >= 2);
-      const idLike = /^[A-Za-z][A-Za-z0-9_.-]{2,}$/.test(q) ? `id:${q.toLowerCase()}` : null;
-      const hit = new Map();
-      for (const t of tokens) for (const id of index.tokens.get(t) ?? []) hit.set(id, (hit.get(id) ?? 0) + 1);
-      if (idLike) for (const id of index.tokens.get(idLike) ?? []) hit.set(id, (hit.get(id) ?? 0) + 2);
-      const need = Math.min(2, tokens.length || 1);
-      candidates = [...hit.entries()].filter(([, n]) => n >= need).map(([id]) => byId.get(id)).filter(Boolean).filter(scoped);
+      // RATIONALE：关键词打分只有一份实现（memory-model.searchEntries 的 BM25 路径），
+      // 索引模块不再自带第二套词项命中规则，避免两条检索语义分裂。
+      const pool = entries.filter(scoped);
+      candidates = searchEntries(pool, { q, limit: 100 });
+      ranked = true;
     }
   }
   // 一跳关系边扩展：只加入仍在 entries 内且通过作用域过滤的邻居。
@@ -103,6 +102,6 @@ export function queryIndex(entries, index, query = {}) {
       }
     }
   }
-  candidates.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  if (!ranked) candidates.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return candidates.slice(0, limit).map((e) => ({ ...e, indexHit: true }));
 }

@@ -1,4 +1,5 @@
 // Shared Hanlin memory model. Pure logic; no host or Mnemon dependency.
+import { searchBm25, searchWithIndex } from './retrieval.mjs'
 export const MEMORY_LAYERS = Object.freeze(['M0', 'M1', 'M2', 'M3', 'M4'])
 export const MEMORY_TYPES = Object.freeze(['Fact', 'Claim', 'Hypothesis', 'Decision', 'Rule'])
 export const MEMORY_KINDS = Object.freeze(['Claim', 'Fact', 'Hypothesis', 'Decision', 'Verdict', 'Rule'])
@@ -259,7 +260,32 @@ export function buildIndex(entries) {
   return inverted
 }
 
-export function searchEntries(entries, query = {}) {
+export function searchEntries(entries, query = {}, trustedIndex = null) {
+  const limit = Math.min(100, Math.max(1, Number(query.limit) || 50))
+  const q = str(query.q)
+  const rows = (Array.isArray(entries) ? entries : []).filter((e) => {
+    if (!e) return false
+    if (query.projectId && e.projectId !== query.projectId) return false
+    if (query.sessionId && e.sessionId !== query.sessionId && e.source?.sessionId !== query.sessionId) return false
+    if (query.taskId && e.taskId !== query.taskId) return false
+    if (query.type && e.type !== query.type) return false
+    if (query.status && e.status !== query.status) return false
+    if (query.layer && e.layer !== query.layer) return false
+    if (Number.isFinite(query.from) && e.updatedAt < query.from) return false
+    if (Number.isFinite(query.to) && e.updatedAt > query.to) return false
+    return true
+  })
+  // RATIONALE：权限与过滤先做完，再交给检索打分；索引不会跨授权共享。
+  if (trustedIndex && trustedIndex.entryCount === rows.length
+    && trustedIndex.entries.every((entry, i) => entry.id === rows[i]?.id)) {
+    // 仅信任调用方单独传入的内部索引；查询参数里的 index 一律忽略，避免跨权限索引注入。
+    return searchWithIndex(trustedIndex, { ...query, q: q ?? '', limit })
+  }
+  return searchBm25(rows, { ...query, q: q ?? '', limit })
+}
+
+/** v0.1.1 原算法，保留用于 A/B 对照与可解释回退。 */
+export function searchEntriesLegacy(entries, query = {}) {
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 50))
   const q = str(query.q)
   const tokens = q ? tokenize(q) : []
