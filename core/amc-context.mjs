@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { currentView, effectiveAt } from './memory-model.mjs'
 import { searchEntries } from './memory-model.mjs'
+import { buildSearchIndex } from './retrieval.mjs'
 import { compileContext, estimateTokens, neutralizeInstructionLike } from './context-compiler.mjs'
 import { revisionOf } from './bridge.mjs'
 import { contentHash } from './rules.mjs'
@@ -46,8 +47,12 @@ export function visibleTo(entry, ctx) {
   return !!entry.projectId && Array.isArray(ctx.visibleProjects) && ctx.visibleProjects.includes(entry.projectId)
 }
 
+const SENSITIVE_RE = /(api[_-]?key|secret|token|password|passphrase|bearer|credential|private[_-]?key|-----BEGIN|sk-[A-Za-z0-9_-]{8,}|密码|凭据|密钥|令牌)/i
+export function isSensitiveText(text) { return SENSITIVE_RE.test(String(text ?? '')) }
+
 export function eligible(entry, ctx, now = Date.now()) {
   if (!entry) return false
+  if (['credential', 'secret', 'token'].includes(entry.source?.kind)) return false
   if (entry.status !== 'active' || entry.lifecycle !== 'Active') return false
   if (!Number.isSafeInteger(entry.validAt) || !effectiveAt(entry, now)) return false
   if (!visibleTo(entry, ctx)) return false
@@ -84,8 +89,9 @@ export function latestUserText(session) {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i]
     if (m?.role !== 'user') continue
-    if (m.source?.kind !== 'user') continue
     const text = (m.content ?? []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n').trim()
+    if (!text || text.startsWith('<system-reminder>')) continue
+    // 宿主 headless 的任务消息不总是 source.kind=user；只排除注入的 system-reminder。
     if (text) return text.slice(0, 2000)
   }
   return ''
@@ -93,57 +99,66 @@ export function latestUserText(session) {
 
 function lineFor(entry) {
   const n = neutralizeInstructionLike(entry.content ?? '')
+  if (isSensitiveText(n.text)) return null
   const label = entry.layer === 'M4' ? '规则' : entry.layer === 'M3' ? '决策' : '记忆'
   return `[${label} ${entry.id} rev=${revisionOf(entry).slice(0, 8)}] ${n.text}`
 }
 
 const LAYER_ORDER = { M4: 0, M3: 1, M2: 2 }
-export function continuityEligible(entry, ctx, now) {
+function continuityScope(entry) {
   if (!['M4', 'M3', 'M2'].includes(entry.layer)) return false
   // 旧会话/子代理正文不得跨会话注入；只允许项目级长期记忆。
   if (entry.sessionId) return false
   if (['session', 'subagent'].includes(entry.source?.kind)) return false
-  return eligible(entry, ctx, now)
+  return true
+}
+export function continuityEligible(entry, ctx, now) {
+  return continuityScope(entry) && eligible(entry, ctx, now)
 }
 
-function compileStable(entries, ctx, now, budget) {
+function compileStable(entries, ctx, now, budget, prechecked = false) {
   const rows = entries
-    .filter((e) => continuityEligible(e, ctx, now))
+    .filter((e) => (prechecked ? continuityScope(e) : continuityEligible(e, ctx, now)))
     .sort((a, b) => (LAYER_ORDER[a.layer] ?? 9) - (LAYER_ORDER[b.layer] ?? 9) || (a.id < b.id ? -1 : 1))
   const lines = []
+  const included = []
   let tokens = 0
   for (const e of rows) {
     const line = lineFor(e)
+    if (!line) continue
     const t = estimateTokens(line)
     if (tokens + t > budget) break
     lines.push(line)
+    included.push(e)
     tokens += t
   }
-  const included = rows.slice(0, lines.length)
   return {
     lines, tokens, ids: included.map((e) => e.id),
     hits: included.map((e) => ({ id: e.id, revision: revisionOf(e), contentHash: contentHash(e) })),
   }
 }
 
-function compileRecall(entries, ctx, query, now, { minScore = 2, maxItems = 5, budget = AMC_BUDGETS.p1 } = {}) {
+function compileRecall(entries, ctx, query, now, { minScore = 2, maxItems = 5, budget = AMC_BUDGETS.p1, prechecked = false, searchIndex = null } = {}) {
   const q = str(query)
   if (!q) return { lines: [], tokens: 0, hits: [], reason: 'NO_QUERY' }
-  const rows = searchEntries(currentView(entries), { q, limit: Math.max(20, maxItems * 4) })
-    .filter((e) => eligible(e, ctx, now) && Number(e.score ?? 0) >= minScore)
+  const rows = searchEntries(prechecked ? entries : currentView(entries), { q, limit: Math.max(20, maxItems * 4) }, searchIndex)
+    .filter((e) => (prechecked || eligible(e, ctx, now)) && Number(e.score ?? 0) >= minScore)
     .slice(0, maxItems)
   const lines = []
+  const included = []
   let tokens = 0
   for (const e of rows) {
     const line = lineFor(e)
+    if (!line) continue
     const t = estimateTokens(line)
     if (tokens + t > budget) break
     lines.push(line)
+    included.push(e)
     tokens += t
   }
   return {
     lines, tokens,
-    hits: rows.slice(0, lines.length).map((e) => ({ id: e.id, revision: revisionOf(e), contentHash: contentHash(e) })),
+    hits: included.map((e) => ({ id: e.id, revision: revisionOf(e), contentHash: contentHash(e) })),
     reason: lines.length ? 'OK' : 'NO_RELEVANT_HIT',
   }
 }
@@ -152,12 +167,12 @@ function compileRecall(entries, ctx, query, now, { minScore = 2, maxItems = 5, b
  * 纯构建：稳定 P0 + 任务 P1，带内容指纹；相同输入得到相同文本。
  * 头不含 at= 时间戳，使用 memoryRevision / policy / snapshot 指纹。
  */
-export function buildAmcSnapshot({ entries, ctx, query, now = Date.now(), stableBudget = AMC_BUDGETS.p0, recallBudget = AMC_BUDGETS.p1, totalBudget = AMC_BUDGETS.total, minScore = 2, maxItems = 5 } = {}) {
-  const relevant = (entries ?? []).filter((e) => eligible(e, ctx, now))
+export function buildAmcSnapshot({ entries, ctx, query, now = Date.now(), stableBudget = AMC_BUDGETS.p0, recallBudget = AMC_BUDGETS.p1, totalBudget = AMC_BUDGETS.total, minScore = 2, maxItems = 5, prefiltered = null, searchIndex = null } = {}) {
+  const relevant = prefiltered ?? ((entries ?? []).filter((e) => eligible(e, ctx, now)))
   const memoryRevision = memoryRevisionOf(relevant)
   const permissionRevision = permissionRevisionOf(ctx)
-  const stable = compileStable(relevant, ctx, now, stableBudget)
-  const recall = compileRecall(relevant, ctx, query, now, { minScore, maxItems, budget: recallBudget })
+  const stable = compileStable(relevant, ctx, now, stableBudget, true)
+  const recall = compileRecall(relevant, ctx, query, now, { minScore, maxItems, budget: recallBudget, prechecked: true, searchIndex })
   let stableLines = stable.lines
   let recallLines = recall.lines
   // total budget：优先稳定 P0；P1 超出时截断/丢弃，不凑 Top-K。
@@ -209,7 +224,9 @@ export function createAmcController({ store, config = {}, now = Date.now, author
   const retrievalCache = new Map()
   const hitCache = new Map()
   const textCache = new Map()
+  let searchIndexCache = { revision: null, index: null }
   const revoked = new Set()
+  let vpeRecall = null
   const compactionCounts = new Map()
   const ledger = ledgerFor(ledgerKeyFor(store, config.ledgerKey))
   const stats = {
@@ -248,6 +265,36 @@ export function createAmcController({ store, config = {}, now = Date.now, author
     }
   }
 
+  function appendVpeSection(snapshot, extras, budget) {
+    if (!Array.isArray(extras) || extras.length === 0 || budget <= 0) return snapshot
+    const lines = []
+    const seen = new Set()
+    let tokens = 0
+    for (const x of extras) {
+      const text = neutralizeInstructionLike(String(x.content ?? '')).text
+      if (isSensitiveText(text)) continue
+      if (snapshot.text.includes(text)) continue
+      const line = `[经验 ${x.id} grade=${x.grade ?? 'G3-A'} rev=${String(x.revision ?? '').slice(0, 8)}] ${text}`
+      const fp = sha(line)
+      if (seen.has(fp)) continue
+      seen.add(fp)
+      const t = estimateTokens(line)
+      if (tokens + t > budget) break
+      lines.push(line)
+      tokens += t
+    }
+    if (!lines.length) return snapshot
+    const header = `[AMC 程序性经验 v1 count=${lines.length}]`
+    const nextText = `${snapshot.text}\n${header}\n${lines.join('\n')}`
+    return {
+      ...snapshot,
+      text: nextText,
+      tokens: estimateTokens(nextText),
+      fingerprint: sha(nextText),
+      vpe: { count: lines.length, tokens, reason: 'G4_QUALIFIED' },
+    }
+  }
+
   function render(assembleCtx) {
     stats.assemblies += 1
     if (config.enabled === false) return ''
@@ -255,9 +302,17 @@ export function createAmcController({ store, config = {}, now = Date.now, author
     if (!isAllowed(ctx.sessionId)) return ''
     const query = latestUserText(ctx.session)
     const entries = store.all()
-    const memoryRevision = contextRevisionOf(entries, ctx, now())
+    const relevant = entries.filter((e) => eligible(e, ctx, now()))
+    const memoryRevision = memoryRevisionOf(relevant)
+    if (searchIndexCache.revision !== memoryRevision) {
+      searchIndexCache = { revision: memoryRevision, index: buildSearchIndex(relevant) }
+    }
     const permissionRevision = permissionRevisionOf(ctx)
-    const key = [ctx.sessionId, memoryRevision, permissionRevision, AMC_POLICY_VERSION, queryHashOf(query)].join('|')
+    const vpeExtras = typeof vpeRecall === 'function' ? (vpeRecall(query, ctx) ?? []) : []
+    const vpeRevision = vpeExtras.length
+      ? sha(JSON.stringify(vpeExtras.map((x) => [x.id, x.revision, x.grade, sha(String(x.content ?? ''))].join('|'))))
+      : 'none'
+    const key = [ctx.sessionId, memoryRevision, permissionRevision, AMC_POLICY_VERSION, queryHashOf(query), vpeRevision].join('|')
     const cachedHits = hitCache.get(key)
     const cachedText = textCache.get(key)
     if (cachedHits && cachedText && retrievalCache.has(key)) {
@@ -282,13 +337,14 @@ export function createAmcController({ store, config = {}, now = Date.now, author
     }
     stats.cacheMisses += 1
     let snapshot = buildAmcSnapshot({
-      entries, ctx, query, now: now(),
+      entries, ctx, query, now: now(), prefiltered: relevant, searchIndex: searchIndexCache.index,
       stableBudget: config.stableBudget ?? AMC_BUDGETS.p0,
       recallBudget: config.recallBudget ?? AMC_BUDGETS.p1,
       totalBudget: config.totalBudget ?? AMC_BUDGETS.total,
       minScore: config.minScore ?? 2,
       maxItems: config.maxItems ?? 5,
     })
+    snapshot = appendVpeSection(snapshot, vpeExtras, Math.max(0, (config.totalBudget ?? AMC_BUDGETS.total) - snapshot.tokens))
     const cumulativeBudget = config.cumulativeBudget ?? AMC_BUDGETS.cumulative
     const sl = sessionLedger(ledger, ctx.sessionId)
     let budget = { mode: 'new', generated: true, reserved: 0, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'NEW_TEXT' }
@@ -296,7 +352,8 @@ export function createAmcController({ store, config = {}, now = Date.now, author
       budget = { mode: 'reused', generated: false, reserved: 0, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'SAME_TEXT' }
       stats.budgetReused += 1
     } else if (sl.tokens + snapshot.tokens > cumulativeBudget) {
-      snapshot = buildAmcSnapshot({ entries, ctx, query: '', now: now(), stableBudget: config.stableBudget ?? AMC_BUDGETS.p0, totalBudget: config.totalBudget ?? AMC_BUDGETS.total })
+      snapshot = buildAmcSnapshot({ entries, ctx, query: '', now: now(), stableBudget: config.stableBudget ?? AMC_BUDGETS.p0, totalBudget: config.totalBudget ?? AMC_BUDGETS.total, prefiltered: relevant, searchIndex: searchIndexCache.index })
+      snapshot = appendVpeSection(snapshot, vpeExtras, Math.max(0, (config.totalBudget ?? AMC_BUDGETS.total) - snapshot.tokens))
       snapshot.recall.reason = 'CUMULATIVE_BUDGET_EXHAUSTED'
       stats.budgetBlocked += 1
       if (sl.fingerprints.has(snapshot.fingerprint)) {
@@ -341,6 +398,7 @@ export function createAmcController({ store, config = {}, now = Date.now, author
   return {
     render,
     onCompaction,
+    setVpeRecall(fn) { vpeRecall = typeof fn === 'function' ? fn : null; return { ok: true } },
     revoke(sessionId) { if (sessionId) revoked.add(sessionId); return { ok: true } },
     isRevoked(sessionId) { return revoked.has(sessionId) },
     stats() {

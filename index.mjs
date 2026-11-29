@@ -1,14 +1,22 @@
 // dsh-hanlin minimal plugin: independent storage, bounded retrieval tools, user-only admin service.
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import {
   openMemoryStore, userGate, modelGate, createProjectScope, currentView, searchEntries,
   searchEntriesLegacy, queryBitemporal, neutralizeInstructionLike, layerAllowsType,
   MEMORY_LAYERS, MEMORY_KINDS, checkMemory, SEARCH_ENGINES, createBridge, buildRuleSnapshot,
+  createWriteGate,
 } from './core/index.mjs'
 import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
 import { createEventCollector } from './core/amc-events.mjs'
 import { induceCandidates } from './core/amc-induction.mjs'
+import {
+  openExperienceStore, rankWithG4, recordRetrieval, transitionTrial,
+  submitReceipt, readReceipt, recoverReceipt, createSnapshot, restoreSnapshot,
+  readRecoveryState, bindingOf, addExperienceCandidate, recordCounterexample,
+  revalidateExperience, revokeExperience, supersedeExperience, experienceGrowth,
+} from './core/vpe-index.mjs'
 
 export const name = 'dsh-hanlin'
 export const inject = ['tools']
@@ -98,10 +106,21 @@ export function apply(ctx, config = {}) {
   const dataDir = resolveDataDir(config, ctx)
   prepareDataDir(dataDir)
   const scope = createProjectScope(Array.isArray(config.projectRoots) ? config.projectRoots : [])
+  const vpeEnabled = config.vpe?.enabled === true
+  const maintenanceTickets = new Set()
+  const maintenanceVerifier = vpeEnabled
+    ? (auth, operation) => {
+      if (!auth || auth.scope !== 'vpe-restore' || !maintenanceTickets.has(auth.id)) return { ok: false, code: 'INVALID_MAINTENANCE' }
+      if (!['restore', 'import'].includes(operation)) return { ok: false, code: 'OPERATION_DENIED' }
+      if (!Number.isSafeInteger(auth.at) || Date.now() - auth.at > 60_000) return { ok: false, code: 'MAINTENANCE_EXPIRED' }
+      return { ok: true }
+    }
+    : null
   const store = openMemoryStore({
     file: path.join(dataDir, 'memory.json'),
     searchEngine: engine,
     gate: userGate({ source: 'dsh-hanlin-instance' }),
+    maintenanceVerifier,
   })
   const revoked = new Set()
   // LIFECYCLE: disposal is a hard fence. Tools and service reads must not use the
@@ -158,6 +177,14 @@ export function apply(ctx, config = {}) {
           ok: true, enabled: true, stats: amc.stats(),
           capture: capture ? capture.stats() : null,
           induction: config.amc.induction?.enabled === true,
+          revocationContract: {
+            stopNewInjection: true,
+            declareOldInvalid: true,
+            removeFromFutureRequests: false,
+            historyMayRemain: true,
+            providerRetraction: 'NOT_POSSIBLE',
+            notice: '停止新增注入；历史内容可能仍保留在会话并进入后续请求；本地撤权不能收回已发送给模型服务商的数据。',
+          },
         }
       },
       revoke(sessionId) { return amc.revoke(sessionId) },
@@ -170,6 +197,179 @@ export function apply(ctx, config = {}) {
       },
     })
     disposers.push(() => { try { capture?.close() } catch {} })
+  }
+
+  // 联合 VPE：默认关闭；与 AMC 共用 dataDir 与权限判定，不新增工具/路由。
+  let vpe = null
+  if (vpeEnabled) {
+    const experienceFile = path.join(dataDir, 'experience.json')
+    const vpeGate = userGate({ source: 'dsh-hanlin-vpe' })
+    const vpeMaintenanceGate = createWriteGate({ actor: 'user', confirmed: true, maintenance: true, source: 'dsh-hanlin-vpe' })
+    let experienceStore = null
+    let vpeError = null
+    try {
+      experienceStore = openExperienceStore({ file: experienceFile, gate: vpeGate, maintenanceVerifier })
+    } catch (error) {
+      vpeError = error?.code ?? 'VPE_UNAVAILABLE'
+    }
+    const unavailable = () => ({ ok: false, code: vpeError ?? 'VPE_UNAVAILABLE' })
+    const vpeCtx = (trusted) => {
+      if (!trustedUser(trusted)) return null
+      if (trusted.sessionId && !isAuthorized(trusted.sessionId)) return null
+      const project = trusted.projectId ? { ok: true, projectId: trusted.projectId } : scope.projectIdFor(trusted.cwd)
+      return {
+        actor: 'user', confirmed: true, sessionId: trusted.sessionId ?? null, seq: 0,
+        visibleProjects: project.ok ? [project.projectId] : [],
+        projectId: project.ok ? project.projectId : null, global: false,
+        hostAttestor: trusted.hostAttestor, trialAuthorized: trusted.trialAuthorized === true,
+      }
+    }
+    vpe = {
+      enabled: true,
+      status() {
+        if (disposed) return closed()
+        const recovery = readRecoveryState({ targetDir: dataDir })
+        return {
+          ok: true, enabled: true, available: !!experienceStore && recovery.vpeAvailable,
+          reason: vpeError, recovery, experience: experienceStore?.state() ?? null,
+          expectedValidator: config.vpe.expectedValidator ?? null,
+        }
+      },
+      resolve(trusted, entryId) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const entry = store.all().find((e) => e.id === entryId)
+        if (!entry) return { ok: false, code: 'NOT_FOUND' }
+        return { ok: true, ...experienceStore.resolveExperience(entry, ctx) }
+      },
+      search(trusted = {}, query = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const entries = rankWithG4({
+          entries: currentView(store.all()), query,
+          search: retrieve, limit: Math.min(100, Math.max(1, Number(query.limit) || 50)),
+          experienceStore, ctx, validator: query.validator,
+          expectedValidator: config.vpe.expectedValidator,
+          mode: query.mode === 'trial' ? 'trial' : 'normal',
+        })
+        return { ok: true, entries }
+      },
+      addExperience(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        const entry = store.all().find((e) => e.id === input.entryId)
+        if (!entry) return { ok: false, code: 'NOT_FOUND' }
+        return experienceStore.addExperience({ entry, payload: input.payload ?? {}, relation: input.relation }, { gate: vpeGate })
+      },
+      recordRetrieval(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const entry = store.all().find((e) => e.id === input.entryId)
+        if (!entry) return { ok: false, code: 'NOT_FOUND' }
+        return recordRetrieval({ store: experienceStore, entry, ...input, ctx, gate: vpeGate })
+      },
+      transitionTrial(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return transitionTrial({ store: experienceStore, ...input, ctx, gate: vpeGate })
+      },
+      submitReceipt(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return submitReceipt({ store: experienceStore, claim: input.claim, input: input.receipt ?? input, ctx, gate: vpeGate })
+      },
+      readReceipt(trusted = {}, id) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return readReceipt({ store: experienceStore, id, ctx })
+      },
+      recoverReceipt(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return recoverReceipt({ store: experienceStore, claim: input.claim, input: input.receipt ?? input, ctx, receiptId: input.receiptId })
+      },
+      candidateFromEvent(event = {}) {
+        if (disposed) return closed()
+        const candidates = induceCandidates([{ ...event, schema: 'amc-event-v1' }])
+        return { ok: true, candidates, requiresHumanReview: true, trialApplied: false, receiptCreated: false }
+      },
+      lifecycle(input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = { actor: 'user', confirmed: true }
+        try {
+          if (input.operation === 'counterexample') return recordCounterexample({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (input.operation === 'revalidate') return revalidateExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (input.operation === 'revoke') return revokeExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (input.operation === 'supersede') return supersedeExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (input.operation === 'growth') return { ok: true, ...experienceGrowth({ store: experienceStore, ...input }) }
+        } catch (error) { return { ok: false, code: error?.code ?? 'VPE_LIFECYCLE_FAILED' } }
+        return { ok: false, code: 'UNKNOWN_OPERATION' }
+      },
+      snapshot(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        const files = ['memory.json']
+        if (fs.existsSync(experienceFile)) files.push('experience.json')
+        return createSnapshot({ sourceDir: dataDir, snapshotDir: input.snapshotDir, files, createdAt: input.createdAt ?? Date.now(), storeEpoch: store.writerInfo().epoch })
+      },
+      restore(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        const ticket = { id: crypto.randomUUID(), at: Date.now(), scope: 'vpe-restore' }
+        maintenanceTickets.add(ticket.id)
+        try {
+          return restoreSnapshot({ snapshotDir: input.snapshotDir, targetDir: dataDir, memoryStore: store, experienceStore, gate: vpeMaintenanceGate, maintenanceAuth: ticket })
+        } finally { maintenanceTickets.delete(ticket.id) }
+      },
+      close() { try { experienceStore?.close() } catch {} ; experienceStore = null; return { ok: true } },
+    }
+    ctx.provide('hanlinVpe', vpe)
+    disposers.push(() => { try { vpe.close() } catch {} })
+
+    // G1：仅 VPE G4 通过且返回前 resolve 复核合格的条目进入 AMC 自动召回。
+    if (amc) {
+      amc.setVpeRecall((query, amcCtx) => {
+        if (!experienceStore) return []
+        const trusted = { actor: 'user', confirmed: true, sessionId: amcCtx.sessionId, cwd: amcCtx.session?.header?.cwd }
+        // Headless first assembly may not expose the just-submitted task yet; fall back to
+        // a small currently-qualified project experience set rather than injecting nothing.
+        const res = vpe.search(trusted, { q: query || '', limit: query ? 5 : 3, mode: 'normal' })
+        if (!res.ok) return []
+        const out = []
+        for (const entry of res.entries) {
+          const check = vpe.resolve(trusted, entry.id)
+          if (!check.ok || check.applicable === false) continue
+          const binding = bindingOf(entry)
+          const expRow = check.row ?? experienceStore.getRow?.(check.row?.id)
+          const advice = expRow?.payload?.advice ?? expRow?.payload?.content
+          out.push({
+            id: entry.id, revision: binding.revision,
+            grade: expRow?.grade ?? entry.effectiveGrade ?? entry.grade ?? 'G3-A',
+            content: advice ?? entry.content ?? '',
+          })
+          if (out.length >= 5) break
+        }
+        return out
+      })
+    }
   }
   const bridge = createBridge({
     store,

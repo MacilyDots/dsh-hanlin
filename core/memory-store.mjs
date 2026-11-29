@@ -42,6 +42,7 @@ export function openMemoryStore({
   // 与插件默认一致：旧算法为默认（零退化），bm25-v2 显式启用。
   searchEngine = 'lexical-v1',
   gate = createWriteGate({ actor: 'system', confirmed: false, source: 'unspecified' }),
+  maintenanceVerifier = null,
 } = {}) {
   if (typeof file !== 'string' || !file) throw new Error('记忆库缺文件路径')
   if (!gate || typeof gate.decide !== 'function') throw new Error('WriteGate 无效')
@@ -122,12 +123,35 @@ export function openMemoryStore({
     }
   }
 
-  function authorize(operation, payload, callGate) {
+  function authorize(operation, payload, callGate, opts = {}) {
     if (closed) return { ok: false, code: 'CLOSED', message: '记忆库已关闭' }
     if (halted) return { ok: false, code: 'HALTED', message: `记忆库已暂停：${halted}` }
+    const maintenanceOperation = MAINTENANCE_OPS.has(operation)
+    // Maintenance is a separate path: whitelisted operation + verifier ticket +
+    // maintenance callGate. A bare boolean or normal gate can never unlock it.
+    if (opts.maintenanceAuth) {
+      if (!maintenanceOperation) return { ok: false, code: 'OPERATION_DENIED' }
+      if (typeof maintenanceVerifier !== 'function') return { ok: false, code: 'MAINTENANCE_UNAVAILABLE' }
+      const verified = maintenanceVerifier(opts.maintenanceAuth, operation, payload)
+      if (!verified || verified.ok !== true) return verified ?? { ok: false, code: 'INVALID_MAINTENANCE' }
+      if (!callGate || typeof callGate.decide !== 'function') return { ok: false, code: 'MAINTENANCE_GATE_REQUIRED' }
+      const invoked = callGate.decide(operation, payload)
+      if (!invoked.ok) return invoked
+      if (invoked.maintenance !== true || invoked.actor !== 'user' || invoked.confirmed !== true) {
+        return { ok: false, code: 'INVALID_MAINTENANCE_GATE' }
+      }
+      try { lock.assert() } catch (e) {
+        halted = String(e?.message ?? e)
+        return { ok: false, code: e?.code ?? 'LOCK_LOST' }
+      }
+      return { ok: true, actor: 'user', confirmed: true, maintenance: true }
+    }
+    if (maintenanceOperation) return { ok: false, code: 'MAINTENANCE_REQUIRED' }
     // Instance gate is the ceiling; a call gate may only narrow authority.
-    const ceiling = gate.decide(operation, payload)
-    if (!ceiling.ok) return ceiling
+    // Maintenance must never propagate through the instance gate into ordinary ops.
+    const rawCeiling = gate.decide(operation, payload)
+    if (!rawCeiling.ok) return rawCeiling
+    const ceiling = { ...rawCeiling, maintenance: false }
     let effective = ceiling
     if (callGate) {
       if (typeof callGate.decide !== 'function') return { ok: false, code: 'INVALID_GATE' }
@@ -139,16 +163,13 @@ export function openMemoryStore({
       if (invoked.confirmed === true && ceiling.confirmed !== true) {
         return { ok: false, code: 'CONFIRMATION_REQUIRED' }
       }
-      if (invoked.maintenance === true && ceiling.maintenance !== true) {
-        return { ok: false, code: 'MAINTENANCE_REQUIRED' }
-      }
+      if (invoked.maintenance === true) return { ok: false, code: 'MAINTENANCE_REQUIRED' }
       effective = invoked
     }
     // SECURITY: store-level boundary. Policy already denies agents, but a custom gate
     // must not be able to turn an agent decision into user authority for approval ops.
     if (operation !== 'add' && effective.actor !== 'user') return { ok: false, code: 'ACTOR_DENIED' }
     if (effective.actor === 'user' && effective.confirmed !== true) return { ok: false, code: 'CONFIRMATION_REQUIRED' }
-    if (MAINTENANCE_OPS.has(operation) && effective.maintenance !== true) return { ok: false, code: 'MAINTENANCE_REQUIRED' }
     try { lock.assert() } catch (e) {
       halted = String(e?.message ?? e)
       return { ok: false, code: e?.code ?? 'LOCK_LOST' }
@@ -445,7 +466,7 @@ export function openMemoryStore({
 
   /** Maintenance-only import. Locked records are preserved by id, logicalId and dedupe key. */
   function importSnapshot(snapshot, opts = {}) {
-    const decision = authorize(opts.restore === true ? 'restore' : 'import', { snapshot }, opts.gate)
+    const decision = authorize(opts.restore === true ? 'restore' : 'import', { snapshot }, opts.gate, opts)
     if (!decision.ok) return decision
     if (!snapshot || !Array.isArray(snapshot.entries)) return { ok: false, code: 'INVALID' }
     const incoming = snapshot.entries.map((e) => { validateEntry(e); return { ...e } })
@@ -486,7 +507,7 @@ export function openMemoryStore({
 
   /** Maintenance-only exact restore. Runs through the same lock/COW/epoch commit path. */
   function replaceSnapshot(snapshot, opts = {}) {
-    const decision = authorize('restore', { snapshot }, opts.gate)
+    const decision = authorize('restore', { snapshot }, opts.gate, opts)
     if (!decision.ok) return decision
     // RECOVERY: validate the complete snapshot before commit so a bad backup cannot
     // partially replace a healthy store. Maintenance authority is checked above.

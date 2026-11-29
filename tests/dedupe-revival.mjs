@@ -13,7 +13,13 @@ const unconfirmed = userGate({ projectId: 'p1', confirmed: false })
 const model = modelGate({ projectId: 'p1', sessionId: 's1' })
 let at = Date.UTC(2026, 0, 1)
 const clock = () => at
-let store = openMemoryStore({ file, gate: maintenanceGate(), now: clock })
+const maintenanceAuth = { id: 'dedupe-ticket', at: Date.now(), scope: 'vpe-test' }
+const maintenanceVerifier = (auth, operation) => (
+  auth?.id === maintenanceAuth.id && ['restore', 'import'].includes(operation)
+    ? { ok: true }
+    : { ok: false, code: 'INVALID_MAINTENANCE' }
+)
+let store = openMemoryStore({ file, gate: maintenanceGate(), now: clock, maintenanceVerifier })
 let checks = 0
 const eq = (actual, expected, message) => { checks += 1; assert.equal(actual, expected, message) }
 const deep = (actual, expected, message) => { checks += 1; assert.deepEqual(actual, expected, message) }
@@ -97,7 +103,7 @@ try {
   const snapshot = { version: 1, entries: store.all().map((e) => e.id === refuted.entry.id
     ? { ...e, verification: 'Refuted', verified: 'disputed' } : e) }
   eq(store.replaceSnapshot(snapshot, { gate: user }).code, 'MAINTENANCE_REQUIRED', 'snapshot restore requires maintenance approval')
-  eq(store.replaceSnapshot(snapshot, { gate: maintenanceGate() }).ok, true, 'maintenance restore injects a refuted row')
+  eq(store.replaceSnapshot(snapshot, { gate: maintenanceGate(), maintenanceAuth }).ok, true, 'maintenance restore injects a refuted row')
   eq(addModel('Deprecated cache policy allows stale credentials to remain indefinitely.', { kind: 'session_ref', sessionId: 's1', seq: 5 }).code, 'REVIVAL_BLOCKED', 'refuted content is not revived')
 
   const locked = addUser('Locked memory must remain untouched by deduplication writes.')
@@ -120,7 +126,7 @@ try {
 
   const before = store.all().length
   store.close()
-  store = openMemoryStore({ file, gate: maintenanceGate(), now: clock })
+  store = openMemoryStore({ file, gate: maintenanceGate(), now: clock, maintenanceVerifier })
   eq(store.all().length, before, 'dedupe decisions survive a reload')
   ok(store.all().every((e) => e.actor !== 'model' || (e.status !== 'active' && e.approval !== 'Approved')), 'no model row became approved after reload')
   const day = 24 * 60 * 60 * 1000
