@@ -160,6 +160,22 @@ The first query includes building the corpus index; warm queries reuse it. `bm25
 
 Every write is an atomic durable commit (temp + fsync + rename) plus one whole-store similarity pass used for deduplication and revival blocking, so writes get more expensive as the store approaches its cap.
 
+## Design influences
+
+`dsh-hanlin` started as the memory core inside [dsh-wangchao](https://github.com/MacilyDots/dsh-wangchao) (the "Imperial Study") and was later split into a standalone plugin. Its core decisions come from ideas that have been proven in other systems:
+
+- **Governance and layering**: five layers (M0–M4) with four orthogonal dimensions (`kind / verification / lifecycle / approval`) that record what an entry is, whether it is trustworthy, what stage it is in, and who approved it. The layering originated in the Dynasty project's institutional-memory design; Tulving's episodic/semantic/procedural distinction provided the epistemological background, and an Agent review prompted the orthogonal split. The result is a governance model built around accountability.
+- **Human final approval**: every model write becomes a candidate, and `locked` entries are rejected by the kernel before any automatic change. The idea comes from the pinned-entry protection in [dsh-mnemon-source-runtime](https://github.com/MacilyDots/dsh-mnemon-source-runtime) and Claude Code's programmatic safety boundaries.
+- **Evidence anchors**: M0 stores only `sessionId + seq` references rather than copying conversation bodies, following the `SessionService / session.state / MemoryService` separation in Google ADK and the handoff practice in [dsh-session-inherit](https://github.com/MacilyDots/dsh-session-inherit).
+- **Bitemporality**: business time (`validAt / invalidAt`) and system time (`createdAt / expiredAt`) with a `supersedes` chain, taken from Zep/Graphiti. The implementation keeps four fields in a single JSON file and no graph database.
+- **On-demand retrieval**: no hot injection by default and no background model cost; the model calls the retrieval tool when it needs past decisions or known pitfalls. The idea comes from Claude Code's just-in-time context practice and from cost constraints around long-context degradation and prefix caching.
+- **Locally auditable source of truth**: a single `memory.json` plus pure-JS tokenization and a rebuildable index, reflecting the local-first shift away from opaque vector stores and the observed weakness of SQLite FTS5 trigram matching for short Chinese terms.
+- **Write safety**: a single cross-process writer, monotonically increasing epoch fencing, copy-on-write atomic commits, and fail-closed behaviour on leftover temporary files, adapted from distributed fencing-token practice and handling for Windows junctions. The same approach is used for the Dynasty project's state directory writes.
+- **Deterministic housekeeping**: `memory-jobs` only maintains a queue and checkpoints; it never calls a model to rewrite memory. Decoupling asynchronous housekeeping from live conversation follows the sleep-time compute idea in Letta/MemGPT.
+- **Retrieval and anti-revival**: the BM25 variant (CJK bigrams, term weighting, document-length normalization, coverage thresholds) and the recent-rejection guard come from [DS-Bot](https://github.com/Fei-Craft/DS-Bot)'s `memory-search` / `memory-tidy`. This project adds exact boosts for paths, commands and error codes, and splits revival blocking into idempotence, rejection, supersession and new-evidence recovery, with an explainable fallback.
+
+These primitives are converged into a lightweight core with no external dependencies, no silent model cost, and final authority held by the human.
+
 ## License
 
 [MIT](LICENSE)

@@ -228,13 +228,21 @@ await bridge.submitCandidate({
 
 ---
 
-## 明确非目标（设计取舍）
+## 设计启发
 
-为保持个人可长期维护的轻量边界，本项目**明确不做**：
-- 每轮全量热记忆自动注入；
-- 后台静默调模型自动摘要、压缩或重写权威记忆；
-- 向量数据库、embedding 模型或多种外部存储后端适配；
-- 通用文档管理系统、独立任务调度器或 Skill 自动演进系统。
+`dsh-hanlin` 最初是 [dsh-wangchao](https://github.com/MacilyDots/dsh-wangchao)（御书房）里的记忆中枢，后来拆成独立插件。它的核心取舍来自几条已被不同系统验证过的思路：
+
+- **治理与分层**：M0–M4 五层档案与 `kind / verification / lifecycle / approval` 四维解耦，把"是什么、可不可信、处于什么阶段、谁批准过"分开记录。分层设想来自王朝项目的制度记忆设计；Tulving 的语义/情景/程序记忆三分法提供认识论背景，Agent 的评审意见促成正交拆分，最终改写成面向问责的治理模型。
+- **人掌终审**：模型写入统一进入候选，`locked` 条目由内核拒绝自动修改。思路来自 [dsh-mnemon-source-runtime](https://github.com/MacilyDots/dsh-mnemon-source-runtime) 的 pinned 保护与 Claude Code 的程序化安全边界。
+- **证据锚点**：M0 只存 `sessionId + seq` 引用，不复制会话正文；参考 Google ADK 的 `SessionService / session.state / MemoryService` 三层边界，以及 [dsh-session-inherit](https://github.com/MacilyDots/dsh-session-inherit) 的交接单实践。
+- **双时态**：业务时间（`validAt / invalidAt`）与系统时间（`createdAt / expiredAt`）双轴加 `supersedes` 替代链，取自 Zep/Graphiti；实现只保留四个字段与单文件 JSON。
+- **按需检索**：默认零热注入、零后台模型费用，模型在需要历史决策或踩坑经验时主动检索；来自 Claude Code 的 Just-In-Time 上下文实践与长上下文退化/前缀缓存的成本约束。
+- **本地可审计真源**：单文件 `memory.json` + 纯 JS 分词与可重建索引，来自本地优先 Agent 社区的回摆，以及 SQLite FTS5 对短中文词召回的实测限制。
+- **写入安全**：跨进程唯一写者、单调递增 Epoch Fencing、COW 原子写与残留临时文件故障关闭，借鉴分布式 fencing token 思想并适配 Windows Junction；这套做法也用于王朝的状态目录写入。
+- **确定性整理**：`memory-jobs` 只做队列与检查点，不调用模型改写记忆；异步整理与实时对话解耦的思路来自 Letta/MemGPT 的 sleep-time compute。
+- **检索与防复活**：BM25 变体（CJK bigram、词项加权、长度归一化、覆盖率门槛）与近期拒绝防重提，来自 [DS-Bot](https://github.com/Fei-Craft/DS-Bot) 的 `memory-search` / `memory-tidy`；本项目增加路径、命令、错误码精确加权，并把防复活拆成幂等、拒绝、替代与新证据恢复四类，保留可解释回退。
+
+这些原语被收敛进一个零外部依赖、零静默费用、人类掌权的轻量内核。
 
 ---
 
