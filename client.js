@@ -1062,7 +1062,7 @@ window.__ModuleLoader__.load({
                     disabled: isBusy,
                     onClick: () => runAction(r.id, '/reject', { id: r.id, reason: '用户拒绝候选' }),
                   }, '拒绝') : null,
-                  ['archived', 'superseded', 'invalid'].includes(r.status) && !r.locked ? h('button', {
+                  ['archived', 'superseded', 'invalid'].includes(r.status) && r.approval !== 'Rejected' && !r.locked ? h('button', {
                     type: 'button',
                     className: 'hl-btn sm',
                     disabled: isBusy,

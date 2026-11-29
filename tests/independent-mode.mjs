@@ -86,10 +86,14 @@ try {
   // 7. 拒绝与恢复：被拒内容不得复活，用户显式恢复要重新过审。
   const victim = await call('hanlin_memory_submit', { content: '临时结论：缓存命中率不重要。', layer: 'M2', kind: 'Claim' })
   assert.equal(service.reject(trusted, victim.id, '证据不足').ok, true)
+  // 被拒候选不得伪装成归档记忆，也不得成为新的恢复源。
+  const archivedIds = service.list(trusted, { status: 'archived', limit: 100 }).entries.map((e) => e.id)
+  assert.equal(archivedIds.includes(victim.id), false, '被拒候选不应出现在归档视图')
+  assert.equal(service.restore(trusted, victim.id, '再试一次').code, 'INVALID_RESTORE', '被拒条目不能作为恢复源')
   const again = await call('hanlin_memory_submit', { content: '临时结论：缓存命中率不重要。', layer: 'M2', kind: 'Claim' })
   assert.equal(again.ok, false)
   assert.equal(again.code, 'RECENTLY_REJECTED')
-  const restored = service.restore(trusted, victim.id, '用户确认该结论仍然成立')
+  const restored = service.restore(trusted, archived.entry.id, '用户确认该结论仍然成立')
   assert.equal(restored.ok, true)
   assert.equal(restored.entry.status, 'candidate', '恢复必须重新人审')
   assert.equal(service.verify(trusted, restored.entry.id).ok, true)

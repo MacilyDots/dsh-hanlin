@@ -257,7 +257,8 @@ export function openMemoryStore({
     // Single source of truth: live entry status plus audit rows. No second rejection table.
     const restoreOf = typeof opts.restoreOf === 'string' ? opts.restoreOf : null
     const restoreTarget = restoreOf ? entries.find((x) => x.id === restoreOf) : null
-    const restoring = !!restoreTarget && historical(restoreTarget) && actor === 'user' && decision.confirmed === true
+    const restoring = !!restoreTarget && historical(restoreTarget) && actor === 'user'
+      && restoreTarget.approval !== 'Rejected' && decision.confirmed === true
       && sameScope(restoreTarget) && dedupeKeyOf(restoreTarget) === keyOfEntry
       && restoreTarget.content.trim() === e.content.trim()
     if (restoreOf && !restoring) return { ok: false, code: 'INVALID_RESTORE', relatedIds, message: 'restoreOf 必须是用户确认的同范围、同内容历史条目' }
@@ -320,7 +321,12 @@ export function openMemoryStore({
     if (opts.reject === true) {
       if (cur.status !== 'candidate') return { ok: false, code: 'CANDIDATE_ONLY' }
       const at = now()
-      const rejected = { ...cur, lifecycle: 'Archived', status: 'archived', verification: 'Unverified', verified: 'unverified', approval: 'Rejected', approvedBy: null, archivedAt: at, expiredAt: at, updatedAt: at }
+      // 被拒候选不是"归档记忆"：用 invalid + Rejected 与真正的人工归档区分，
+      // 避免它出现在归档视图里、被再次提议恢复而形成重复链。审计与防复活照常保留。
+      const rejected = {
+        ...cur, lifecycle: 'Expired', status: 'invalid', verification: 'Unverified', verified: 'unverified',
+        approval: 'Rejected', approvedBy: null, invalidAt: at, expiredAt: at, updatedAt: at,
+      }
       const res = commit(entries.map((x, i) => (i === idx ? rejected : x)), auditAppend('reject', id, decision.actor, opts.reason), decision)
       return res.ok ? { ok: true, entry: rejected } : res
     }
