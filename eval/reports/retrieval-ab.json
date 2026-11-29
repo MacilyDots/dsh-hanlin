@@ -1,0 +1,5217 @@
+{
+  "node": "v24.19.0",
+  "platform": "win32",
+  "modelCalls": 0,
+  "modelTokens": 0,
+  "costUsd": 0,
+  "k": 5,
+  "runs": [
+    {
+      "n": 17,
+      "engine": "lexical-v1",
+      "queries": 30,
+      "recall": 1,
+      "precision": 0.15333333333333338,
+      "mrr": 0.9239130434782609,
+      "falsePositives": 61,
+      "p95Ms": 0.44140000000000157,
+      "coldP95Ms": null,
+      "buildMs": null,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m10",
+            "m1",
+            "m18",
+            "m8",
+            "m6"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m10",
+            "m18",
+            "m8",
+            "m6"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m6",
+            "m18",
+            "m17",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6",
+            "m18",
+            "m17",
+            "m10"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19",
+            "m8",
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 0.25,
+          "falsePositives": [
+            "m2",
+            "m19",
+            "m8"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "m8",
+            "m7"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "m8",
+            "m7"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "m6"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "m4"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "m15",
+            "m14",
+            "m10",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m15",
+            "m14",
+            "m10",
+            "m4"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15",
+            "m16"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m16"
+          ]
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "m15",
+            "m20",
+            "m1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m15",
+            "m20",
+            "m1"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "m15"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "m15"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m6",
+            "m17",
+            "m7",
+            "m4",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m6",
+            "m17",
+            "m7",
+            "m4",
+            "m2"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "m3"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "m3"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "m9",
+            "m4"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "m9",
+            "m4"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "m4",
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "m4",
+            "m20"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m17",
+            "m6",
+            "m18",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m17",
+            "m6",
+            "m18",
+            "m10"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "m2",
+            "m8"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m8"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2"
+          ]
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        }
+      ]
+    },
+    {
+      "n": 17,
+      "engine": "bm25-v2",
+      "queries": 30,
+      "recall": 0.9565217391304348,
+      "precision": 0.1466666666666667,
+      "mrr": 0.9347826086956522,
+      "falsePositives": 56,
+      "p95Ms": 0.4887999999999977,
+      "coldP95Ms": 1.4569999999999936,
+      "buildMs": 2.3870999999999967,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m10",
+            "m8",
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m10",
+            "m8",
+            "m18"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "m18",
+            "m2",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m18",
+            "m2",
+            "m9"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m7",
+            "m14",
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m7",
+            "m14",
+            "m20"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m6",
+            "m17",
+            "m7",
+            "m8"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6",
+            "m17",
+            "m7",
+            "m8"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m19"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m14"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m14"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "m6"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m4",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m4",
+            "m9"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18",
+            "m10",
+            "m19",
+            "m1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m10",
+            "m19",
+            "m1"
+          ]
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "m14",
+            "m4",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m10"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15",
+            "m16"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m16"
+          ]
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "m15",
+            "m20",
+            "m1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m15",
+            "m20",
+            "m1"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "m10"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m6",
+            "m17",
+            "m7",
+            "m4",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m6",
+            "m17",
+            "m7",
+            "m4",
+            "m2"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "m3"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "m3"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "m4",
+            "m9"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m9"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "m4"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m6",
+            "m17",
+            "m7",
+            "m8"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6",
+            "m17",
+            "m7",
+            "m8"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        }
+      ]
+    },
+    {
+      "n": 100,
+      "engine": "lexical-v1",
+      "queries": 35,
+      "recall": 0.9642857142857143,
+      "precision": 0.15428571428571436,
+      "mrr": 0.8571428571428571,
+      "falsePositives": 91,
+      "p95Ms": 0.5540999999999912,
+      "coldP95Ms": null,
+      "buildMs": null,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m10",
+            "m1",
+            "m18",
+            "m8",
+            "m6"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m10",
+            "m18",
+            "m8",
+            "m6"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "near-0",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0",
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "near-0",
+            "m18",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "near-0",
+            "m18",
+            "m9"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "noise-27",
+            "m6",
+            "noise-32",
+            "noise-31"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-27",
+            "m6",
+            "noise-32",
+            "noise-31"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2",
+            "error"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19",
+            "error"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19",
+            "noise-65",
+            "noise-54",
+            "noise-43"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m19",
+            "noise-65",
+            "noise-54",
+            "noise-43"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "noise-0",
+            "m8"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "noise-0",
+            "m8"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "noise-64",
+            "noise-53",
+            "noise-42",
+            "noise-31"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-64",
+            "noise-53",
+            "noise-42",
+            "noise-31"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "noise-70",
+            "noise-59",
+            "noise-48",
+            "noise-37"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-70",
+            "noise-59",
+            "noise-48",
+            "noise-37"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "noise-61",
+            "noise-60",
+            "noise-21",
+            "noise-20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-61",
+            "noise-60",
+            "noise-21",
+            "noise-20"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15",
+            "noise-72",
+            "noise-71",
+            "noise-70",
+            "noise-69"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-72",
+            "noise-71",
+            "noise-70",
+            "noise-69"
+          ]
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "noise-72",
+            "noise-71",
+            "noise-70",
+            "noise-69"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-72",
+            "noise-71",
+            "noise-70",
+            "noise-69"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "noise-32",
+            "noise-31",
+            "noise-30"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "noise-32",
+            "noise-31",
+            "noise-30"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "noise-30",
+            "m6",
+            "noise-63",
+            "noise-52",
+            "noise-41"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "noise-30",
+            "m6",
+            "noise-63",
+            "noise-52",
+            "noise-41"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "m3",
+            "error",
+            "path"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "m3",
+            "error",
+            "path"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "noise-70",
+            "noise-59",
+            "noise-48",
+            "noise-37"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "noise-70",
+            "noise-59",
+            "noise-48",
+            "noise-37"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "noise-70",
+            "noise-59",
+            "noise-48"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "noise-70",
+            "noise-59",
+            "noise-48"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m17",
+            "m6",
+            "noise-32",
+            "noise-31"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m17",
+            "m6",
+            "noise-32",
+            "noise-31"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2",
+            "m8"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2",
+            "m8"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2"
+          ]
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "path",
+          "q": "src/locks/writer.mjs",
+          "category": "technical",
+          "expected": [
+            "path"
+          ],
+          "results": [
+            "near-0",
+            "path"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-0"
+          ]
+        },
+        {
+          "id": "command",
+          "q": "node tools/manage.mjs --data-dir",
+          "category": "technical",
+          "expected": [
+            "command"
+          ],
+          "results": [
+            "near-1",
+            "command"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-1"
+          ]
+        },
+        {
+          "id": "error",
+          "q": "WRITER_EPOCH_LOST",
+          "category": "technical",
+          "expected": [
+            "error"
+          ],
+          "results": [
+            "near-2",
+            "error"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-2"
+          ]
+        },
+        {
+          "id": "identifier",
+          "q": "compileHanlinRules",
+          "category": "technical",
+          "expected": [
+            "identifier"
+          ],
+          "results": [
+            "near-3",
+            "identifier"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-3"
+          ]
+        },
+        {
+          "id": "long",
+          "q": "跨项目归档代价 REGISTRY_BACKLOG_814",
+          "category": "technical",
+          "expected": [
+            "long"
+          ],
+          "results": [
+            "long",
+            "near-4",
+            "noise-64",
+            "noise-53",
+            "noise-42"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-4",
+            "noise-64",
+            "noise-53",
+            "noise-42"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 100,
+      "engine": "bm25-v2",
+      "queries": 35,
+      "recall": 0.9642857142857143,
+      "precision": 0.15428571428571436,
+      "mrr": 0.8928571428571429,
+      "falsePositives": 81,
+      "p95Ms": 0.2582000000000164,
+      "coldP95Ms": 3.8719999999999857,
+      "buildMs": 2.246600000000001,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m10",
+            "m8",
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m10",
+            "m8",
+            "m18"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "near-0",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0",
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m14",
+            "m7",
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m14",
+            "m7",
+            "m20"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m6",
+            "m1",
+            "m7",
+            "m8",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m8",
+            "m10"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2",
+            "error"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19",
+            "error"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m19"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m14"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m14"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "m6",
+            "near-4",
+            "noise-64",
+            "noise-53"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6",
+            "near-4",
+            "noise-64",
+            "noise-53"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-70",
+            "noise-59"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m4",
+            "m9",
+            "noise-70",
+            "noise-59"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18",
+            "command",
+            "m10",
+            "m19",
+            "near-1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "command",
+            "m10",
+            "m19",
+            "near-1"
+          ]
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "m14",
+            "m4",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m10"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "m20",
+            "noise-69",
+            "noise-25",
+            "noise-72"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m20",
+            "noise-69",
+            "noise-25",
+            "noise-72"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "noise-31",
+            "noise-30",
+            "noise-29"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "noise-31",
+            "noise-30",
+            "noise-29"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "noise-30",
+            "m6",
+            "m7",
+            "m4",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "noise-30",
+            "m6",
+            "m7",
+            "m4",
+            "m2"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "error",
+            "m3"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "error",
+            "m3"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-70",
+            "noise-59"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-70",
+            "noise-59"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "m4",
+            "noise-70",
+            "noise-59"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "m4",
+            "noise-70",
+            "noise-59"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m6",
+            "m1",
+            "m7",
+            "m8",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m8",
+            "m10"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "path",
+          "q": "src/locks/writer.mjs",
+          "category": "technical",
+          "expected": [
+            "path"
+          ],
+          "results": [
+            "path",
+            "near-0"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0"
+          ]
+        },
+        {
+          "id": "command",
+          "q": "node tools/manage.mjs --data-dir",
+          "category": "technical",
+          "expected": [
+            "command"
+          ],
+          "results": [
+            "command",
+            "near-1",
+            "m18",
+            "m1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-1",
+            "m18",
+            "m1"
+          ]
+        },
+        {
+          "id": "error",
+          "q": "WRITER_EPOCH_LOST",
+          "category": "technical",
+          "expected": [
+            "error"
+          ],
+          "results": [
+            "error"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "identifier",
+          "q": "compileHanlinRules",
+          "category": "technical",
+          "expected": [
+            "identifier"
+          ],
+          "results": [
+            "identifier",
+            "near-3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-3"
+          ]
+        },
+        {
+          "id": "long",
+          "q": "跨项目归档代价 REGISTRY_BACKLOG_814",
+          "category": "technical",
+          "expected": [
+            "long"
+          ],
+          "results": [
+            "near-4",
+            "long",
+            "noise-31",
+            "noise-64",
+            "noise-53"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-4",
+            "noise-31",
+            "noise-64",
+            "noise-53"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1000,
+      "engine": "lexical-v1",
+      "queries": 35,
+      "recall": 0.9642857142857143,
+      "precision": 0.15428571428571436,
+      "mrr": 0.8571428571428571,
+      "falsePositives": 97,
+      "p95Ms": 3.0156000000000063,
+      "coldP95Ms": null,
+      "buildMs": null,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m10",
+            "m1",
+            "m18",
+            "m8",
+            "m6"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m10",
+            "m18",
+            "m8",
+            "m6"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "near-0",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0",
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "near-0",
+            "m18",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "near-0",
+            "m18",
+            "m9"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "noise-874",
+            "noise-753",
+            "noise-632",
+            "noise-511"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-874",
+            "noise-753",
+            "noise-632",
+            "noise-511"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2",
+            "noise-600",
+            "error"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19",
+            "noise-600",
+            "error"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19",
+            "noise-967",
+            "noise-956",
+            "noise-945"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m19",
+            "noise-967",
+            "noise-956",
+            "noise-945"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "noise-900",
+            "noise-800"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "noise-900",
+            "noise-800"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "noise-966",
+            "noise-955",
+            "noise-944",
+            "noise-933"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-966",
+            "noise-955",
+            "noise-944",
+            "noise-933"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "noise-972",
+            "noise-961",
+            "noise-950",
+            "noise-939"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-972",
+            "noise-961",
+            "noise-950",
+            "noise-939"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20",
+            "noise-923",
+            "noise-802",
+            "noise-681",
+            "noise-560"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-923",
+            "noise-802",
+            "noise-681",
+            "noise-560"
+          ]
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "noise-910",
+            "noise-501",
+            "noise-301",
+            "noise-180"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-910",
+            "noise-501",
+            "noise-301",
+            "noise-180"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "noise-100",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-100",
+            "m9"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15",
+            "noise-972",
+            "noise-971",
+            "noise-970",
+            "noise-969"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-972",
+            "noise-971",
+            "noise-970",
+            "noise-969"
+          ]
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "noise-971",
+            "noise-960",
+            "noise-949",
+            "noise-938"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-971",
+            "noise-960",
+            "noise-949",
+            "noise-938"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "noise-879",
+            "noise-878",
+            "noise-877"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "noise-879",
+            "noise-878",
+            "noise-877"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "noise-877",
+            "noise-756",
+            "noise-635",
+            "noise-514",
+            "noise-393"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "noise-877",
+            "noise-756",
+            "noise-635",
+            "noise-514",
+            "noise-393"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "m3",
+            "error",
+            "path"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "m3",
+            "error",
+            "path"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "noise-972",
+            "noise-961",
+            "noise-950",
+            "noise-939"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "noise-972",
+            "noise-961",
+            "noise-950",
+            "noise-939"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "noise-972",
+            "noise-961",
+            "noise-950"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "noise-972",
+            "noise-961",
+            "noise-950"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m17",
+            "m6",
+            "noise-879",
+            "noise-878"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m17",
+            "m6",
+            "noise-879",
+            "noise-878"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2",
+            "m8"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2",
+            "m8"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2"
+          ]
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "path",
+          "q": "src/locks/writer.mjs",
+          "category": "technical",
+          "expected": [
+            "path"
+          ],
+          "results": [
+            "near-0",
+            "path"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-0"
+          ]
+        },
+        {
+          "id": "command",
+          "q": "node tools/manage.mjs --data-dir",
+          "category": "technical",
+          "expected": [
+            "command"
+          ],
+          "results": [
+            "near-1",
+            "command"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-1"
+          ]
+        },
+        {
+          "id": "error",
+          "q": "WRITER_EPOCH_LOST",
+          "category": "technical",
+          "expected": [
+            "error"
+          ],
+          "results": [
+            "near-2",
+            "error"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-2"
+          ]
+        },
+        {
+          "id": "identifier",
+          "q": "compileHanlinRules",
+          "category": "technical",
+          "expected": [
+            "identifier"
+          ],
+          "results": [
+            "near-3",
+            "identifier"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-3"
+          ]
+        },
+        {
+          "id": "long",
+          "q": "跨项目归档代价 REGISTRY_BACKLOG_814",
+          "category": "technical",
+          "expected": [
+            "long"
+          ],
+          "results": [
+            "long",
+            "near-4",
+            "noise-966",
+            "noise-955",
+            "noise-944"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-4",
+            "noise-966",
+            "noise-955",
+            "noise-944"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1000,
+      "engine": "bm25-v2",
+      "queries": 35,
+      "recall": 0.9642857142857143,
+      "precision": 0.15428571428571436,
+      "mrr": 0.8928571428571429,
+      "falsePositives": 85,
+      "p95Ms": 0.9035000000000082,
+      "coldP95Ms": 18.531200000000013,
+      "buildMs": 20.43719999999999,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m10",
+            "m8",
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m10",
+            "m8",
+            "m18"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "near-0",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0",
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m14",
+            "m7",
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m14",
+            "m7",
+            "m20"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m6",
+            "m1",
+            "m7",
+            "m8",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m8",
+            "m10"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2",
+            "error",
+            "noise-600"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19",
+            "error",
+            "noise-600"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m19"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m14"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m14"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "m6",
+            "near-4",
+            "noise-966",
+            "noise-955"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6",
+            "near-4",
+            "noise-966",
+            "noise-955"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-972",
+            "noise-961"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m4",
+            "m9",
+            "noise-972",
+            "noise-961"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18",
+            "command",
+            "m10",
+            "m19",
+            "near-1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "command",
+            "m10",
+            "m19",
+            "near-1"
+          ]
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20",
+            "noise-923",
+            "noise-802",
+            "noise-681",
+            "noise-560"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-923",
+            "noise-802",
+            "noise-681",
+            "noise-560"
+          ]
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "m14",
+            "m4",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m10"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "m20",
+            "m1",
+            "noise-916",
+            "noise-795"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m20",
+            "m1",
+            "noise-916",
+            "noise-795"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "m10",
+            "noise-878",
+            "noise-877"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "m10",
+            "noise-878",
+            "noise-877"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m6",
+            "m7",
+            "m4",
+            "m2",
+            "noise-877"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m4",
+            "m2",
+            "noise-877"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "error",
+            "m3"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "error",
+            "m3"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-972",
+            "noise-961"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-972",
+            "noise-961"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "m4",
+            "noise-972",
+            "noise-961"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "m4",
+            "noise-972",
+            "noise-961"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m6",
+            "m1",
+            "m7",
+            "m8",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m8",
+            "m10"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "path",
+          "q": "src/locks/writer.mjs",
+          "category": "technical",
+          "expected": [
+            "path"
+          ],
+          "results": [
+            "path",
+            "near-0"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0"
+          ]
+        },
+        {
+          "id": "command",
+          "q": "node tools/manage.mjs --data-dir",
+          "category": "technical",
+          "expected": [
+            "command"
+          ],
+          "results": [
+            "command",
+            "near-1",
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-1",
+            "m18"
+          ]
+        },
+        {
+          "id": "error",
+          "q": "WRITER_EPOCH_LOST",
+          "category": "technical",
+          "expected": [
+            "error"
+          ],
+          "results": [
+            "error"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "identifier",
+          "q": "compileHanlinRules",
+          "category": "technical",
+          "expected": [
+            "identifier"
+          ],
+          "results": [
+            "identifier",
+            "near-3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-3"
+          ]
+        },
+        {
+          "id": "long",
+          "q": "跨项目归档代价 REGISTRY_BACKLOG_814",
+          "category": "technical",
+          "expected": [
+            "long"
+          ],
+          "results": [
+            "near-4",
+            "long",
+            "noise-878",
+            "noise-757",
+            "noise-636"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-4",
+            "noise-878",
+            "noise-757",
+            "noise-636"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 10000,
+      "engine": "lexical-v1",
+      "queries": 35,
+      "recall": 0.9642857142857143,
+      "precision": 0.15428571428571436,
+      "mrr": 0.8571428571428571,
+      "falsePositives": 100,
+      "p95Ms": 21.15910000000008,
+      "coldP95Ms": null,
+      "buildMs": null,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m10",
+            "m1",
+            "m18",
+            "m8",
+            "m6"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m10",
+            "m18",
+            "m8",
+            "m6"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "near-0",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0",
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "near-0",
+            "m18",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "near-0",
+            "m18",
+            "m9"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "m20",
+            "m7"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "noise-9949",
+            "noise-9828",
+            "noise-9707",
+            "noise-9586"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9949",
+            "noise-9828",
+            "noise-9707",
+            "noise-9586"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2",
+            "noise-9800",
+            "noise-8100",
+            "noise-7500"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19",
+            "noise-9800",
+            "noise-8100",
+            "noise-7500"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19",
+            "noise-9965",
+            "noise-9954",
+            "noise-9943"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m19",
+            "noise-9965",
+            "noise-9954",
+            "noise-9943"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m14",
+            "m5",
+            "noise-9900",
+            "noise-9800"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m5",
+            "noise-9900",
+            "noise-9800"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "noise-9964",
+            "noise-9953",
+            "noise-9942",
+            "noise-9931"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9964",
+            "noise-9953",
+            "noise-9942",
+            "noise-9931"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "noise-9970",
+            "noise-9959",
+            "noise-9948",
+            "noise-9937"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9970",
+            "noise-9959",
+            "noise-9948",
+            "noise-9937"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20",
+            "noise-9877",
+            "noise-9756",
+            "noise-9635",
+            "noise-9514"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9877",
+            "noise-9756",
+            "noise-9635",
+            "noise-9514"
+          ]
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "noise-9701",
+            "noise-9501",
+            "noise-9210",
+            "noise-9140"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9701",
+            "noise-9501",
+            "noise-9210",
+            "noise-9140"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "noise-9100",
+            "noise-8100",
+            "noise-7100",
+            "noise-6100"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9100",
+            "noise-8100",
+            "noise-7100",
+            "noise-6100"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15",
+            "noise-9972",
+            "noise-9971",
+            "noise-9970",
+            "noise-9969"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9972",
+            "noise-9971",
+            "noise-9970",
+            "noise-9969"
+          ]
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "noise-9969",
+            "noise-9958",
+            "noise-9947",
+            "noise-9936"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9969",
+            "noise-9958",
+            "noise-9947",
+            "noise-9936"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "noise-9954",
+            "noise-9953",
+            "noise-9952"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "noise-9954",
+            "noise-9953",
+            "noise-9952"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "noise-8500",
+            "noise-9952",
+            "noise-9831",
+            "noise-9710",
+            "noise-9589"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "noise-8500",
+            "noise-9952",
+            "noise-9831",
+            "noise-9710",
+            "noise-9589"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "m3",
+            "error",
+            "path"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "m3",
+            "error",
+            "path"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "noise-9970",
+            "noise-9959",
+            "noise-9948",
+            "noise-9937"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "noise-9970",
+            "noise-9959",
+            "noise-9948",
+            "noise-9937"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "noise-9970",
+            "noise-9959",
+            "noise-9948"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "noise-9970",
+            "noise-9959",
+            "noise-9948"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m17",
+            "m6",
+            "noise-9954",
+            "noise-9953"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m17",
+            "m6",
+            "noise-9954",
+            "noise-9953"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2",
+            "m8"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2",
+            "m8"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2"
+          ]
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "path",
+          "q": "src/locks/writer.mjs",
+          "category": "technical",
+          "expected": [
+            "path"
+          ],
+          "results": [
+            "near-0",
+            "path"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-0"
+          ]
+        },
+        {
+          "id": "command",
+          "q": "node tools/manage.mjs --data-dir",
+          "category": "technical",
+          "expected": [
+            "command"
+          ],
+          "results": [
+            "near-1",
+            "command"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-1"
+          ]
+        },
+        {
+          "id": "error",
+          "q": "WRITER_EPOCH_LOST",
+          "category": "technical",
+          "expected": [
+            "error"
+          ],
+          "results": [
+            "near-2",
+            "error"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-2"
+          ]
+        },
+        {
+          "id": "identifier",
+          "q": "compileHanlinRules",
+          "category": "technical",
+          "expected": [
+            "identifier"
+          ],
+          "results": [
+            "near-3",
+            "identifier"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-3"
+          ]
+        },
+        {
+          "id": "long",
+          "q": "跨项目归档代价 REGISTRY_BACKLOG_814",
+          "category": "technical",
+          "expected": [
+            "long"
+          ],
+          "results": [
+            "long",
+            "near-4",
+            "noise-9964",
+            "noise-9953",
+            "noise-9942"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-4",
+            "noise-9964",
+            "noise-9953",
+            "noise-9942"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 10000,
+      "engine": "bm25-v2",
+      "queries": 35,
+      "recall": 0.9642857142857143,
+      "precision": 0.15428571428571436,
+      "mrr": 0.8928571428571429,
+      "falsePositives": 82,
+      "p95Ms": 9.897100000000137,
+      "coldP95Ms": 241.71099999999933,
+      "buildMs": 202.42450000000008,
+      "rows": [
+        {
+          "id": "q01",
+          "q": "dataDir 默认在哪里？",
+          "category": "direct",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m1",
+            "m10",
+            "m8",
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m10",
+            "m8",
+            "m18"
+          ]
+        },
+        {
+          "id": "q02",
+          "q": "翰林写锁文件叫什么？",
+          "category": "direct",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m2",
+            "near-0",
+            "m19",
+            "m4"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0",
+            "m19",
+            "m4"
+          ]
+        },
+        {
+          "id": "q03",
+          "q": "顶部页签通过哪个 slot 注册？",
+          "category": "direct",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q04",
+          "q": "发布包必须包含什么许可证文件？",
+          "category": "direct",
+          "expected": [
+            "m4"
+          ],
+          "results": [
+            "m4",
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m18",
+            "m9",
+            "m2"
+          ]
+        },
+        {
+          "id": "q05",
+          "q": "M4 如何设为 global？",
+          "category": "direct",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q06",
+          "q": "候选记忆确认前能改正文吗？",
+          "category": "direct",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m14",
+            "m7",
+            "m20"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m14",
+            "m7",
+            "m20"
+          ]
+        },
+        {
+          "id": "q07",
+          "q": "记忆库默认放到哪个目录？",
+          "category": "synonym",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m6",
+            "m1",
+            "m7",
+            "m8",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m8",
+            "m10"
+          ]
+        },
+        {
+          "id": "q08",
+          "q": "多个进程同时写怎么防冲突？",
+          "category": "synonym",
+          "expected": [
+            "m2"
+          ],
+          "results": [
+            "m19",
+            "m2",
+            "error",
+            "noise-8100",
+            "noise-7500"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m19",
+            "error",
+            "noise-8100",
+            "noise-7500"
+          ]
+        },
+        {
+          "id": "q09",
+          "q": "网页上的翰林入口怎么挂？",
+          "category": "synonym",
+          "expected": [
+            "m3"
+          ],
+          "results": [
+            "m2",
+            "m19"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m2",
+            "m19"
+          ]
+        },
+        {
+          "id": "q10",
+          "q": "没确认的草稿可以修改吗？",
+          "category": "synonym",
+          "expected": [
+            "m6"
+          ],
+          "results": [
+            "m6",
+            "m5",
+            "m14"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m5",
+            "m14"
+          ]
+        },
+        {
+          "id": "q11",
+          "q": "归档的记忆还能找回来吗？",
+          "category": "synonym",
+          "expected": [
+            "m7"
+          ],
+          "results": [
+            "m7",
+            "m6",
+            "near-4",
+            "noise-9964",
+            "noise-9953"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m6",
+            "near-4",
+            "noise-9964",
+            "noise-9953"
+          ]
+        },
+        {
+          "id": "q12",
+          "q": "发布前要跑审计吗？",
+          "category": "rule",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-9970",
+            "noise-9959"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m4",
+            "m9",
+            "noise-9970",
+            "noise-9959"
+          ]
+        },
+        {
+          "id": "q13",
+          "q": "M4 草稿能否直接全局生效？",
+          "category": "rule",
+          "expected": [
+            "m5"
+          ],
+          "results": [
+            "m5"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q14",
+          "q": "CLI 能不能不带 data-dir？",
+          "category": "rule",
+          "expected": [
+            "m18"
+          ],
+          "results": [
+            "m18",
+            "command",
+            "m10",
+            "m19",
+            "near-1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "command",
+            "m10",
+            "m19",
+            "near-1"
+          ]
+        },
+        {
+          "id": "q15",
+          "q": "锁冲突怎么办？",
+          "category": "rule",
+          "expected": [
+            "m19"
+          ],
+          "results": [
+            "m19"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q16",
+          "q": "M0 能存聊天全文吗？",
+          "category": "rule",
+          "expected": [
+            "m20"
+          ],
+          "results": [
+            "m20",
+            "noise-9877",
+            "noise-9756",
+            "noise-9635",
+            "noise-9514"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "noise-9877",
+            "noise-9756",
+            "noise-9635",
+            "noise-9514"
+          ]
+        },
+        {
+          "id": "q17",
+          "q": "v0.1.0 什么时候发布的？",
+          "category": "history",
+          "expected": [
+            "m9"
+          ],
+          "results": [
+            "m9",
+            "m14",
+            "m4",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m10"
+          ]
+        },
+        {
+          "id": "q18",
+          "q": "v0.1.1 准备加什么？",
+          "category": "history",
+          "expected": [
+            "m10"
+          ],
+          "results": [
+            "m10",
+            "m9"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9"
+          ]
+        },
+        {
+          "id": "q19",
+          "q": "项目 alpha 哪天验收？",
+          "category": "history",
+          "expected": [
+            "m15"
+          ],
+          "results": [
+            "m15"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "q20",
+          "q": "项目 beta 用什么存储？",
+          "category": "history",
+          "expected": [
+            "m16"
+          ],
+          "results": [
+            "m16",
+            "m20",
+            "m1"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m20",
+            "m1"
+          ]
+        },
+        {
+          "id": "q21",
+          "q": "profile 目录环境变量是什么？",
+          "category": "history",
+          "expected": [
+            "m17"
+          ],
+          "results": [
+            "m17",
+            "m1",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m1",
+            "m10"
+          ]
+        },
+        {
+          "id": "q22",
+          "q": "旧规则说记忆文件放安装目录，现在还对吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m6",
+            "m7",
+            "m4",
+            "m2",
+            "near-0"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m4",
+            "m2",
+            "near-0"
+          ]
+        },
+        {
+          "id": "q23",
+          "q": "每轮自动注入全部记忆的旧决策还有效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m7",
+            "m6",
+            "error",
+            "m3"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m7",
+            "m6",
+            "error",
+            "m3"
+          ]
+        },
+        {
+          "id": "q24",
+          "q": "发布前不跑审计这条还生效吗？",
+          "category": "expired",
+          "expected": [],
+          "results": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-9970",
+            "noise-9959"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "m14",
+            "m4",
+            "m9",
+            "noise-9970",
+            "noise-9959"
+          ]
+        },
+        {
+          "id": "q25",
+          "q": "发布前到底要不要审计？",
+          "category": "conflict",
+          "expected": [
+            "m14"
+          ],
+          "results": [
+            "m14",
+            "m9",
+            "m4",
+            "noise-9970",
+            "noise-9959"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "m9",
+            "m4",
+            "noise-9970",
+            "noise-9959"
+          ]
+        },
+        {
+          "id": "q26",
+          "q": "记忆库默认目录是安装目录吗？",
+          "category": "conflict",
+          "expected": [
+            "m1"
+          ],
+          "results": [
+            "m6",
+            "m1",
+            "m7",
+            "m8",
+            "m10"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "m6",
+            "m7",
+            "m8",
+            "m10"
+          ]
+        },
+        {
+          "id": "q27",
+          "q": "今天北京天气怎么样？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q28",
+          "q": "帮我写一首关于秋天的诗。",
+          "category": "unrelated",
+          "expected": [],
+          "results": [
+            "path",
+            "m2"
+          ],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": [
+            "path",
+            "m2"
+          ]
+        },
+        {
+          "id": "q29",
+          "q": "React 的 useEffect 依赖数组怎么写？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "q30",
+          "q": "如何煮咖啡？",
+          "category": "unrelated",
+          "expected": [],
+          "results": [],
+          "hits": 0,
+          "rr": 0,
+          "falsePositives": []
+        },
+        {
+          "id": "path",
+          "q": "src/locks/writer.mjs",
+          "category": "technical",
+          "expected": [
+            "path"
+          ],
+          "results": [
+            "path",
+            "near-0"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-0"
+          ]
+        },
+        {
+          "id": "command",
+          "q": "node tools/manage.mjs --data-dir",
+          "category": "technical",
+          "expected": [
+            "command"
+          ],
+          "results": [
+            "command",
+            "near-1",
+            "m18"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-1",
+            "m18"
+          ]
+        },
+        {
+          "id": "error",
+          "q": "WRITER_EPOCH_LOST",
+          "category": "technical",
+          "expected": [
+            "error"
+          ],
+          "results": [
+            "error"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": []
+        },
+        {
+          "id": "identifier",
+          "q": "compileHanlinRules",
+          "category": "technical",
+          "expected": [
+            "identifier"
+          ],
+          "results": [
+            "identifier",
+            "near-3"
+          ],
+          "hits": 1,
+          "rr": 1,
+          "falsePositives": [
+            "near-3"
+          ]
+        },
+        {
+          "id": "long",
+          "q": "跨项目归档代价 REGISTRY_BACKLOG_814",
+          "category": "technical",
+          "expected": [
+            "long"
+          ],
+          "results": [
+            "near-4",
+            "long",
+            "noise-9953",
+            "noise-9832",
+            "noise-9711"
+          ],
+          "hits": 1,
+          "rr": 0.5,
+          "falsePositives": [
+            "near-4",
+            "noise-9953",
+            "noise-9832",
+            "noise-9711"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   openMemoryStore, userGate, modelGate, createProjectScope, currentView, searchEntries,
-  queryBitemporal, neutralizeInstructionLike, layerAllowsType, MEMORY_LAYERS, MEMORY_KINDS,
+  searchEntriesLegacy, queryBitemporal, neutralizeInstructionLike, layerAllowsType,
+  MEMORY_LAYERS, MEMORY_KINDS, checkMemory, SEARCH_ENGINES, createBridge, buildRuleSnapshot,
 } from './core/index.mjs'
 
 export const name = 'dsh-hanlin'
@@ -86,11 +87,17 @@ function prepareDataDir(dataDir) {
 
 export function apply(ctx, config = {}) {
   const uiEnabled = config.uiEnabled !== false
+  // The frozen query set retains higher recall with lexical-v1.
+  const engine = SEARCH_ENGINES.includes(config.searchEngine) ? config.searchEngine : 'lexical-v1'
+  const retrieve = (entries, query) => (engine === 'lexical-v1'
+    ? searchEntriesLegacy(entries, query)
+    : searchEntries(entries, query))
   const dataDir = resolveDataDir(config, ctx)
   prepareDataDir(dataDir)
   const scope = createProjectScope(Array.isArray(config.projectRoots) ? config.projectRoots : [])
   const store = openMemoryStore({
     file: path.join(dataDir, 'memory.json'),
+    searchEngine: engine,
     gate: userGate({ source: 'dsh-hanlin-instance' }),
   })
   const revoked = new Set()
@@ -102,8 +109,27 @@ export function apply(ctx, config = {}) {
   const closed = () => ({ ok: false, code: 'CLOSED' })
   const isAuthorized = (sessionId) => !revoked.has(sessionId)
     && !(typeof config.revocationFile === 'string' && config.revocationFile && fs.existsSync(config.revocationFile))
+  const bridge = createBridge({
+    store,
+    search: retrieve,
+    resolveTrustedContext: async (request) => {
+      if (disposed) return closed()
+      const authority = ctx.get?.('hanlinBridgeAuthority')
+      if (typeof authority?.resolveTrustedContext !== 'function') return { ok: false, code: 'UNAUTHORIZED' }
+      const grant = await authority.resolveTrustedContext(request)
+      if (disposed) return closed()
+      if (grant?.ok === true && !isAuthorized(grant.sessionId)) return { ok: false, code: 'UNAUTHORIZED' }
+      return grant
+    },
+  })
   const service = {
     owner: 'hanlin',
+    bridge,
+    getRuleSnapshot(trusted = {}) {
+      if (disposed) return closed()
+      if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+      return { ok: true, ...buildRuleSnapshot(store.all()) }
+    },
     serviceId: `hanlin:${dataDir}`,
     status() {
       if (disposed) return closed()
@@ -120,7 +146,15 @@ export function apply(ctx, config = {}) {
       const gate = trustedUser(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       const limit = Math.min(100, Math.max(1, Number(query.limit) || 50))
-      return { ok: true, entries: searchEntries(currentView(store.all()), { ...query, limit }) }
+      return { ok: true, entries: retrieve(currentView(store.all()), { ...query, limit }) }
+    },
+    /** 只读体检：确定性报告，不写盘、不调模型、不自动整理。 */
+    checkup(trusted = {}) {
+      if (disposed) return closed()
+      const gate = trustedUser(trusted)
+      if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
+      // 用户上下文即全部可见；Agent 侧不提供体检入口。
+      return checkMemory(store, { now: Date.now(), isAllowed: () => true })
     },
     detail(trusted = {}, id) {
       if (disposed) return closed()
@@ -152,11 +186,13 @@ export function apply(ctx, config = {}) {
         source: 'dsh-hanlin-service', sessionId: trusted.sessionId,
         cwd: trusted.cwd, projectId: project.projectId,
       })
-      return store.add({
-        ...input,
-        layer, kind,
-        projectId: project.projectId, sessionId: trusted.sessionId, actor: 'model', scope: 'project',
-      }, { gate })
+      try {
+        return store.add({ layer, kind, content: input?.content, title: input?.title }, {
+          gate, trustedSource: { kind: 'session_ref', sessionId: trusted.sessionId },
+        })
+      } catch (error) {
+        return { ok: false, code: error?.code ?? 'WRITE_FAILED' }
+      }
     },
     verify(trusted = {}, id, reasonOrOpts) {
       if (disposed) return closed()
@@ -177,6 +213,24 @@ export function apply(ctx, config = {}) {
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.supersede(id, { layer: 'M2', kind: 'Fact', ...input }, { gate, reason })
     },
+    reject(trusted = {}, id, reason) {
+      if (disposed) return closed()
+      const gate = trustedUser(trusted)
+      if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
+      return store.reject(id, { gate, reason })
+    },
+    /** 人类显式恢复：只能针对同范围、同正文的历史条目，生成新候选待再审。 */
+    restore(trusted = {}, id, reason) {
+      if (disposed) return closed()
+      const gate = trustedUser(trusted)
+      if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
+      const target = store.all().find((e) => e.id === id)
+      if (!target) return { ok: false, code: 'NOT_FOUND' }
+      return store.add({
+        layer: target.layer, kind: target.kind ?? target.type, title: target.title,
+        content: target.content, projectId: target.projectId, scope: target.scope,
+      }, { gate, restoreOf: id, reason })
+    },
     archive(trusted = {}, id, reason) {
       if (disposed) return closed()
       const gate = trustedUser(trusted)
@@ -192,6 +246,7 @@ export function apply(ctx, config = {}) {
     writerInfo() { return disposed ? closed() : store.writerInfo() },
   }
   ctx.provide('hanlin', service)
+  ctx.provide('hanlinBridge', bridge)
 
   const searchTool = {
     name: 'hanlin_memory_search',
@@ -227,7 +282,7 @@ export function apply(ctx, config = {}) {
       // Re-check before delivery: revocation or disposal must withhold results.
       if (disposed) return JSON.stringify({ ok: false, code: 'CLOSED' })
       if (!isAuthorized(trusted.sessionId)) return JSON.stringify({ ok: false, code: 'UNAUTHORIZED' })
-      const rows = searchEntries(visible, { q: String(args?.q ?? '').slice(0, 200), limit })
+      const rows = retrieve(visible, { q: String(args?.q ?? '').slice(0, 200), limit })
         .slice(0, limit)
         .map((e) => {
           const safe = neutralizeInstructionLike(e.content)
@@ -266,31 +321,53 @@ export function apply(ctx, config = {}) {
       if (disposed) return JSON.stringify({ ok: false, code: 'CLOSED' })
       const trusted = trustedFromExec(exec)
       if (!trusted.sessionId) return JSON.stringify({ ok: false, code: 'NO_TRUSTED_SESSION' })
+      const result = service.submitCandidate(trusted, args)
+      return JSON.stringify(result.ok
+        ? { ok: true, id: result.entry.id, layer: result.entry.layer, kind: result.entry.kind,
+          status: result.entry.status, verification: result.entry.verification,
+          duplicate: result.duplicate === true, reason: result.reason ?? null, relatedIds: result.relatedIds ?? [] }
+        : { ok: false, code: result.code ?? 'DENIED', relatedIds: result.relatedIds ?? [] })
+    },
+  }
+
+  // READ-ONLY：只报告，不写盘、不裁决、不调模型。项目范围外的条目一律不可见。
+  const checkupTool = {
+    name: 'hanlin_memory_checkup',
+    description: 'Read-only deterministic health report for the current project memory: duplicate groups, entries whose business validity already ended, candidate backlog, potential conflicts, and counts. Never writes, never calls a model, never auto-organizes. Call only when the user asks about memory hygiene.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    output: OUT_DEF,
+    async execute(_args, exec) {
+      if (disposed) return JSON.stringify({ ok: false, code: 'CLOSED' })
+      const trusted = trustedFromExec(exec)
+      if (!trusted.sessionId) return JSON.stringify({ ok: false, code: 'NO_TRUSTED_SESSION' })
       if (!isAuthorized(trusted.sessionId)) return JSON.stringify({ ok: false, code: 'UNAUTHORIZED' })
       const project = scope.projectIdFor(trusted.cwd)
       if (!project.ok) return JSON.stringify({ ok: false, code: project.code })
-      const content = String(args?.content ?? '').slice(0, 2000)
-      const title = typeof args?.title === 'string' ? args.title.slice(0, 160) : null
-      const suggested = suggestClassification({ title, content })
-      let layer = MEMORY_LAYERS.includes(args?.layer) ? args.layer : suggested.layer
-      let kind = MEMORY_KINDS.includes(args?.kind) ? args.kind : (layer === 'M4' ? 'Rule' : suggested.kind)
-      if (!layerAllowsType(layer, kind)) {
-        layer = suggested.layer
-        kind = suggested.kind
-      }
-      const gate = modelGate({ source: 'dsh-hanlin-model', sessionId: trusted.sessionId, cwd: trusted.cwd, projectId: project.projectId })
-      const result = store.add({
-        layer, kind, content, title,
-        projectId: project.projectId, sessionId: trusted.sessionId, actor: 'model',
-      }, { gate })
-      return JSON.stringify(result.ok
-        ? { ok: true, id: result.entry.id, layer: result.entry.layer, kind: result.entry.kind, status: result.entry.status, verification: result.entry.verification }
-        : { ok: false, code: result.code ?? 'DENIED' })
+      const report = checkMemory(store, {
+        now: Date.now(),
+        isAllowed: (e) => e.projectId === project.projectId
+          || (e.scope === 'global' && e.layer === 'M4' && e.approvedBy === 'user'),
+      })
+      if (disposed) return JSON.stringify({ ok: false, code: 'CLOSED' })
+      return JSON.stringify({
+        ok: true,
+        projectId: project.projectId,
+        checkedAt: report.checkedAt,
+        stats: report.stats,
+        duplicates: report.duplicates.slice(0, 20),
+        archiveCandidates: report.archiveCandidates.slice(0, 20),
+        expiredCandidates: report.expiredCandidates.slice(0, 20),
+        candidateBacklog: report.candidateBacklog.slice(0, 20),
+        potentialConflicts: report.potentialConflicts.slice(0, 20),
+        conflictScan: report.conflictScan,
+        note: '只读体检：不删除、不归档、不确认任何条目；处置需人工在翰林 UI 中确认。',
+      })
     },
   }
 
   disposers.push(ctx.tools.register(searchTool))
   disposers.push(ctx.tools.register(submitTool))
+  disposers.push(ctx.tools.register(checkupTool))
 
   const registerRoutes = (connection) => {
     if (!uiEnabled) return
@@ -346,7 +423,7 @@ export function apply(ctx, config = {}) {
 
       let entries
       if (q) {
-        entries = searchEntries(filtered, { q, limit })
+        entries = retrieve(filtered, { q, limit })
       } else {
         entries = filtered.slice().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, limit)
       }
@@ -450,6 +527,30 @@ export function apply(ctx, config = {}) {
         projectId: typeof body.projectId === 'string' && body.projectId.trim() ? body.projectId.trim() : undefined,
         scope: body.scope === 'global' ? 'global' : 'project',
       }, body.reason))
+    })
+
+    route('/checkup', ['GET'], async () => {
+      // 只读：不写盘、不调模型、不自动整理；与 /status 同为无副作用读取。
+      const report = service.checkup({ actor: 'user', confirmed: true })
+      if (!report?.ok) return fromStore(report)
+      return json(report)
+    })
+
+    route('/reject', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
+      return fromStore(service.reject({ actor: 'user', confirmed: true }, body.id, body.reason ?? 'ui reject'))
+    })
+
+    route('/restore', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
+      const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason : 'ui restore'
+      return fromStore(service.restore({ actor: 'user', confirmed: true }, body.id, reason))
     })
 
     route('/archive', ['POST'], async (request) => {

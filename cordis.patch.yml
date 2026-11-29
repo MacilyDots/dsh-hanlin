@@ -8,3 +8,5 @@
         projectRoots: []
         uiEnabled: true
         memoryMode: builtin
+        # 检索算法：lexical-v1 为默认（零退化）；bm25-v2 为可选新引擎，A/B 见 eval/reports/retrieval-ab.md。
+        searchEngine: lexical-v1

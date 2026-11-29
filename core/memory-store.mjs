@@ -2,16 +2,35 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import {
-  normalizeEntry, validateEntry, dedupeKeyOf, isConflict, searchEntries, buildIndex,
+  normalizeEntry, validateEntry, dedupeKeyOf, isConflict, searchEntries, searchEntriesLegacy, buildIndex, tokenize,
   layerAllowsType, MEMORY_LAYERS, MEMORY_KINDS,
 } from './memory-model.mjs'
 import { acquireWriterLock, canonicalKey } from './file-lock.mjs'
+import { buildSearchIndex } from './retrieval.mjs'
 import { createWriteGate, ACTOR_RANK } from './policy.mjs'
 
 export const MEMORY_VERSION = 1
 export const MAX_ENTRIES = 5000
 export const MAX_AUDIT = 1000
+const REJECTION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+// RELATED links a review candidate; BLOCK_SCORE ends a revival attempt.
+const NEAR_DUPLICATE = 0.5
+const BLOCK_SCORE = 0.75
+const MAINTENANCE_OPS = new Set(['import', 'restore'])
+const historical = (e) => ['superseded', 'archived', 'invalid'].includes(e.status)
+  || ['Superseded', 'Archived', 'Expired'].includes(e.lifecycle)
+  || e.verification === 'Refuted' || e.approval === 'Rejected'
+const sourceFields = {
+  session_ref: ['sessionId', 'seq'], summary_version: ['sessionId', 'versionId'],
+  project_fact: ['projectId', 'ref'], task: ['taskId', 'ref'], idea: ['ideaId', 'ref'], rule: ['ref'],
+}
+function evidenceKey(source) {
+  const anchors = sourceFields[source?.kind]?.map((key) => source[key])
+  return anchors?.every((value) => Number.isSafeInteger(value) && value >= 0
+    || typeof value === 'string' && value.trim()) ? JSON.stringify([source.kind, ...anchors]) : null
+}
 
 const WRITER_KEY = Symbol.for('dsh-hanlin.memory.writer.v1')
 
@@ -20,6 +39,8 @@ export function openMemoryStore({
   fsImpl = fs,
   now = Date.now,
   maxEntries = MAX_ENTRIES,
+  // 与插件默认一致：旧算法为默认（零退化），bm25-v2 显式启用。
+  searchEngine = 'lexical-v1',
   gate = createWriteGate({ actor: 'system', confirmed: false, source: 'unspecified' }),
 } = {}) {
   if (typeof file !== 'string' || !file) throw new Error('记忆库缺文件路径')
@@ -47,6 +68,8 @@ export function openMemoryStore({
   let closed = false
   let halted = null
   let indexCache = null
+  // ponytail: 单份语料索引，commit/load 时失效；收窄过滤的查询会临时重建。
+  let searchCache = null
 
   const assertNoTmp = () => {
     let names
@@ -78,6 +101,7 @@ export function openMemoryStore({
     entries = data.entries
     audit = Array.isArray(data.audit) ? data.audit.slice(-MAX_AUDIT) : []
     indexCache = null
+    searchCache = null
   }
 
   function writePayload(nextEntries, nextAudit) {
@@ -120,6 +144,11 @@ export function openMemoryStore({
       }
       effective = invoked
     }
+    // SECURITY: store-level boundary. Policy already denies agents, but a custom gate
+    // must not be able to turn an agent decision into user authority for approval ops.
+    if (operation !== 'add' && effective.actor !== 'user') return { ok: false, code: 'ACTOR_DENIED' }
+    if (effective.actor === 'user' && effective.confirmed !== true) return { ok: false, code: 'CONFIRMATION_REQUIRED' }
+    if (MAINTENANCE_OPS.has(operation) && effective.maintenance !== true) return { ok: false, code: 'MAINTENANCE_REQUIRED' }
     try { lock.assert() } catch (e) {
       halted = String(e?.message ?? e)
       return { ok: false, code: e?.code ?? 'LOCK_LOST' }
@@ -138,6 +167,7 @@ export function openMemoryStore({
     entries = nextEntries
     audit = nextAudit
     indexCache = null
+    searchCache = null
     try { lock.assert() } catch (e) {
       halted = String(e?.message ?? e)
       return { ok: false, code: 'COMMIT_UNCERTAIN', message: '磁盘已提交但写入权在提交后失效，已暂停' }
@@ -148,33 +178,134 @@ export function openMemoryStore({
   const auditAppend = (action, entryId, actor, note) =>
     [...audit, { at: now(), action, entryId: entryId ?? null, actor: actor ?? gate.actor, note: note ? String(note).slice(0, 200) : null }].slice(-MAX_AUDIT)
 
+  // ponytail: bounded O(entries × audit) scan; MAX_ENTRIES/MAX_AUDIT cap it without a second index.
+  const squash = (v) => String(v ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, ' ').trim()
+  const similarity = (candidate, entry) => {
+    const left = squash(candidate.content)
+    const right = squash(entry.content)
+    if (left === right) return 1
+    const a = new Set(tokenize(left))
+    const b = new Set(tokenize(right))
+    if (!a.size || !b.size) return 0
+    let shared = 0
+    for (const token of a) if (b.has(token)) shared += 1
+    return shared / (a.size + b.size - shared)
+  }
+  const nearEntries = (candidate) => entries
+    .filter((x) => x.layer === candidate.layer && x.type === candidate.type
+      && ((x.projectId ?? '') === (candidate.projectId ?? '')
+        || (candidate.layer === 'M4' && x.scope === 'global' && x.approvedBy === 'user')))
+    .map((entry) => ({ entry, score: similarity(candidate, entry) }))
+    .filter((x) => x.score >= NEAR_DUPLICATE)
+  // SECURITY: 复活/拒绝拦截不能按层过滤。模型把被拒的 M2 事实改投 M1 主张，
+  // 层与类型都会变，只比同层就会漏掉。这里只按项目范围比对正文。
+  const blockingEntries = (candidate) => entries
+    .filter((x) => (x.projectId ?? '') === (candidate.projectId ?? '')
+      || (x.scope === 'global' && x.approvedBy === 'user'))
+    .map((entry) => ({ entry, score: similarity(candidate, entry) }))
+    .filter((x) => x.score >= BLOCK_SCORE)
+  const recentRejection = (entry) => {
+    if (entry.status === 'active') return false
+    const awaitingReview = entry.approval === 'Pending' || (entry.actor !== 'user' && !entry.approvedBy)
+    const reject = audit.find((r) => r?.entryId === entry.id && r.actor === 'user' && (r.action === 'reject'
+      || awaitingReview && ['invalidate', 'archive'].includes(r.action)))
+    if (!reject && entry.approval !== 'Rejected' && !awaitingReview) return false
+    const at = reject?.at
+      ?? (Number.isSafeInteger(entry.archivedAt) ? entry.archivedAt
+        : Number.isSafeInteger(entry.expiredAt) ? entry.expiredAt
+          : (entry.approval === 'Rejected' ? entry.updatedAt : null))
+    return Number.isSafeInteger(at) && now() - at <= REJECTION_WINDOW_MS
+  }
+
   function add(input, opts = {}) {
     const decision = authorize('add', { entry: input }, opts.gate)
     if (!decision.ok) return decision
     const actor = decision.actor
-    const e = normalizeEntry({ ...input, actor }, now())
+    const trusted = opts.gate ?? gate
+    // SECURITY: agents get a fixed field allowlist and a host-supplied source identity.
+    const trustedInput = actor === 'user'
+      ? { ...input, projectId: input.projectId ?? trusted.projectId ?? null, sessionId: input.sessionId ?? trusted.sessionId ?? null, source: opts.trustedSource ?? input.source, actor }
+      : {
+        layer: input.layer, kind: input.kind, type: input.type, title: input.title, content: input.content,
+        projectId: trusted.projectId ?? null, sessionId: trusted.sessionId ?? null,
+        source: opts.trustedSource ?? { kind: 'manual' }, actor,
+      }
+    const e = normalizeEntry(trustedInput, now())
     e.id = `mem-${crypto.randomUUID()}`
     e.logicalId = e.logicalId ?? e.id
     e.createdAt = now()
     e.updatedAt = e.createdAt
     e.approvedBy = actor === 'user' && decision.confirmed === true ? 'user' : null
-    if (actor === 'model') e.status = 'candidate'
+    // SECURITY: agents (model/system) only ever produce Draft candidates.
+    if (actor !== 'user') {
+      Object.assign(e, { status: 'candidate', lifecycle: 'Draft', verification: 'Unverified', verified: 'unverified', approval: 'Pending' })
+    }
     const keyOfEntry = dedupeKeyOf(e)
     const same = entries.filter((x) => dedupeKeyOf(x) === keyOfEntry)
-    const exact = same.find((x) => x.status === 'active' && x.content.trim() === e.content.trim())
-    if (exact && actor !== 'model') return { ok: true, duplicate: true, entry: exact }
-    const locked = same.find((x) => x.locked && ['active', 'candidate'].includes(x.status))
+    const sameScope = (x) => (x.scope ?? 'project') === (e.scope ?? 'project')
+    const exact = same.find((x) => x.status === 'active' && !historical(x) && sameScope(x) && x.content.trim() === e.content.trim())
+    if (exact) return { ok: true, duplicate: true, entry: exact, relatedIds: [exact.id], reason: 'EXACT_ACTIVE' }
+    const locked = same.find((x) => sameScope(x) && x.locked && ['active', 'candidate'].includes(x.status))
     if (locked) return { ok: false, code: 'LOCKED', locked: locked.id, message: '同主题已存在锁定记忆，拒绝静默覆盖' }
+
+    const related = nearEntries(e)
+    let relatedIds = related.map(({ entry }) => entry.id)
+    const lockedNear = related.find(({ entry, score }) => score >= BLOCK_SCORE && sameScope(entry)
+      && entry.locked && ['active', 'candidate'].includes(entry.status))
+    if (lockedNear) return { ok: false, code: 'LOCKED', locked: lockedNear.entry.id, relatedIds, message: '邻近已有锁定记忆，拒绝静默覆盖' }
+
+    // Single source of truth: live entry status plus audit rows. No second rejection table.
+    const restoreOf = typeof opts.restoreOf === 'string' ? opts.restoreOf : null
+    const restoreTarget = restoreOf ? entries.find((x) => x.id === restoreOf) : null
+    const restoring = !!restoreTarget && historical(restoreTarget) && actor === 'user' && decision.confirmed === true
+      && sameScope(restoreTarget) && dedupeKeyOf(restoreTarget) === keyOfEntry
+      && restoreTarget.content.trim() === e.content.trim()
+    if (restoreOf && !restoring) return { ok: false, code: 'INVALID_RESTORE', relatedIds, message: 'restoreOf 必须是用户确认的同范围、同内容历史条目' }
+    if (restoring && restoreTarget.locked) return { ok: false, code: 'LOCKED', locked: restoreOf }
+    if (restoring && !(typeof opts.reason === 'string' && opts.reason.trim())) return { ok: false, code: 'REASON_REQUIRED' }
+    const blocking = blockingEntries(e)
+    const terminalRows = blocking.filter(({ entry }) => entry.status === 'superseded'
+      || entry.supersededBy || entry.verification === 'Refuted')
+    const rejectedRows = blocking.filter(({ entry }) => recentRejection(entry))
+    const anchor = evidenceKey(e.source)
+    const newEvidence = !!anchor && rejectedRows.length > 0
+      && rejectedRows.every(({ entry }) => anchor !== evidenceKey(entry.source))
+    // 拦截集合不按层过滤，链接给审阅者的 ID 必须把这些行也带上，否则人工看不到原拒绝/替代记录。
+    const blockingIds = [...new Set([...terminalRows, ...rejectedRows].map((x) => x.entry.id))]
+    if (blockingIds.length) relatedIds = [...new Set([...relatedIds, ...blockingIds])]
+    if (!restoring) {
+      if (terminalRows.length) {
+        return actor === 'user'
+          ? { ok: false, code: 'RESTORE_REQUIRED', relatedIds: terminalRows.map((x) => x.entry.id), message: '历史条目已被替代或证伪；确需恢复请以 restoreOf 指定原条目并经人审' }
+          : { ok: false, code: 'REVIVAL_BLOCKED', relatedIds: terminalRows.map((x) => x.entry.id), reason: 'TERMINAL_HISTORY', message: '历史已被替代或证伪，模型不得复活' }
+      }
+      if (rejectedRows.length && !newEvidence) {
+        return { ok: false, code: 'RECENTLY_REJECTED', relatedIds: rejectedRows.map((x) => x.entry.id), reason: 'RECENT_HUMAN_REJECTION', message: '近期人工拒绝过相同或类似内容；请提供新证据或由用户显式恢复' }
+      }
+    }
+
+    if (actor !== 'user') {
+      const pending = same.find((x) => x.status === 'candidate' && x.approval !== 'Rejected' && sameScope(x)
+        && x.content.trim() === e.content.trim() && evidenceKey(x.source) === anchor)
+      if (pending) return { ok: true, duplicate: true, entry: pending, reason: 'EXACT_CANDIDATE' }
+    }
     const sameTopic = entries.filter((x) => x.status === 'active' && x.layer === e.layer && x.type === e.type
       && (x.projectId ?? '') === (e.projectId ?? ''))
     const conflicts = sameTopic.filter((x) => isConflict(x, e)).map((x) => x.id)
-    if (conflicts.length > 0 || actor === 'model') {
-      e.status = 'candidate'; e.lifecycle = 'Draft'
-      if (actor === 'model') { e.verification = 'Unverified'; e.approval = 'Pending'; e.verified = 'unverified' }
+    const reviewReason = restoring ? 'EXPLICIT_RESTORE_REVIEW'
+      : newEvidence ? 'NEW_EVIDENCE_REVIEW'
+        : related.length > 0 ? 'SIMILAR_ENTRY_REVIEW' : conflicts.length > 0 ? 'CONFLICT_REVIEW' : null
+    if (reviewReason) {
+      Object.assign(e, {
+        status: 'candidate', lifecycle: 'Draft', verification: 'Unverified', verified: 'unverified', approval: 'Pending',
+        approvedBy: null, relatedIds, reviewReason,
+      })
     }
-    const nextAudit = auditAppend(conflicts.length ? 'add-conflict' : 'add', e.id, actor, conflicts.join(','))
+    if (restoring) e.restoreOf = restoreOf
+    const action = restoring ? 'restore-request' : conflicts.length ? 'add-conflict' : 'add'
+    const nextAudit = auditAppend(action, e.id, actor, restoring ? `${restoreOf} ${opts.reason.trim()}` : relatedIds.join(',') || conflicts.join(','))
     const res = commit([...entries, e], nextAudit, decision)
-    return res.ok ? { ok: true, entry: e, conflicts } : res
+    return res.ok ? { ok: true, entry: e, conflicts, relatedIds, reason: reviewReason } : res
   }
 
   function verify(id, opts = {}) {
@@ -184,6 +315,15 @@ export function openMemoryStore({
     if (idx < 0) return { ok: false, code: 'NOT_FOUND' }
     const cur = entries[idx]
     if (cur.locked && !(decision.maintenance && opts.force === true)) return { ok: false, code: 'LOCKED', message: '锁定记忆需先解锁' }
+    if (opts.reject === true && cur.approval === 'Rejected') return { ok: true, duplicate: true, entry: cur }
+    if (historical(cur)) return { ok: false, code: 'RESTORE_REQUIRED', message: '历史条目需显式提议恢复并审核新候选' }
+    if (opts.reject === true) {
+      if (cur.status !== 'candidate') return { ok: false, code: 'CANDIDATE_ONLY' }
+      const at = now()
+      const rejected = { ...cur, lifecycle: 'Archived', status: 'archived', verification: 'Unverified', verified: 'unverified', approval: 'Rejected', approvedBy: null, archivedAt: at, expiredAt: at, updatedAt: at }
+      const res = commit(entries.map((x, i) => (i === idx ? rejected : x)), auditAppend('reject', id, decision.actor, opts.reason), decision)
+      return res.ok ? { ok: true, entry: rejected } : res
+    }
     // SECURITY: title/content edits are pre-approval only. Active/locked/archived/
     // superseded rows must use supersede so their history and reason are preserved.
     const editsText = opts.title !== undefined || opts.content !== undefined
@@ -215,6 +355,8 @@ export function openMemoryStore({
     }
     const next = {
       ...cur,
+      // Schema v1 reserves an approved system proposal's write to the reviewing user.
+      actor: cur.actor === 'system' ? 'user' : cur.actor,
       title: nextTitle,
       content: nextContent,
       layer: nextLayer,
@@ -277,15 +419,21 @@ export function openMemoryStore({
     if (idx < 0) return { ok: false, code: 'NOT_FOUND' }
     if (entries[idx].locked) return { ok: false, code: 'LOCKED' }
     const cur = entries[idx]
+    // 已归档/已失效的行再做终态操作是空操作（避免反复刷新 expiredAt 与拒绝窗口）；
+    // 但 superseded 只是"被新版本替代"，仍应允许人工归档清理。
+    if (cur.status === 'archived' || cur.status === 'invalid') return { ok: true, duplicate: true, entry: cur }
+    const rejected = cur.status === 'candidate'
     const lifecycle = status === 'archive' ? 'Archived' : 'Expired'
     const next = {
       ...cur, status: status === 'archive' ? 'archived' : 'invalid', lifecycle,
+      approval: rejected ? 'Rejected' : cur.approval,
+      approvedBy: rejected ? null : cur.approvedBy,
       verified: status === 'archive' ? 'unverified' : cur.verified,
       invalidAt: status === 'invalidate' && !Number.isSafeInteger(cur.invalidAt) ? now() : cur.invalidAt,
       archivedAt: status === 'archive' && !Number.isSafeInteger(cur.archivedAt) ? now() : cur.archivedAt,
       expiredAt: now(), archiveReason: typeof opts.reason === 'string' ? opts.reason.slice(0, 200) : null, updatedAt: now(),
     }
-    const res = commit(entries.map((x, i) => (i === idx ? next : x)), auditAppend(status, id, decision.actor, opts.reason), decision)
+    const res = commit(entries.map((x, i) => (i === idx ? next : x)), auditAppend(rejected ? 'reject' : status, id, decision.actor, opts.reason), decision)
     return res.ok ? { ok: true, entry: next } : res
   }
 
@@ -338,6 +486,15 @@ export function openMemoryStore({
     // partially replace a healthy store. Maintenance authority is checked above.
     if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.entries)) return { ok: false, code: 'INVALID' }
     const next = snapshot.entries.map((e) => { validateEntry(e); return { ...e } })
+    // SECURITY: 恢复不得成为修改或删除锁定条目的旁路。锁定行必须原样存在。
+    const incomingById = new Map(next.map((e) => [e.id, e]))
+    for (const cur of entries.filter((e) => e.locked)) {
+      const kept = incomingById.get(cur.id)
+      if (!kept) return { ok: false, code: 'LOCKED', locked: cur.id, message: '备份缺少锁定条目，拒绝恢复' }
+      if (!isDeepStrictEqual(kept, cur)) {
+        return { ok: false, code: 'LOCKED', locked: cur.id, message: '备份会改动锁定条目，拒绝恢复' }
+      }
+    }
     const ids = new Set()
     for (const e of next) {
       if (ids.has(e.id)) return { ok: false, code: 'CORRUPT', message: `备份存在重复 id：${e.id}` }
@@ -388,13 +545,26 @@ export function openMemoryStore({
     throw e
   }
 
+  // 无收窄过滤时复用同一份语料索引；带过滤的查询由 searchEntries 现建（索引不跨集合复用）。
+  const corpusIndex = () => {
+    if (!searchCache || searchCache.source !== entries) {
+      searchCache = { source: entries, index: buildSearchIndex(entries) }
+    }
+    return searchCache.index
+  }
+  const hasNarrowing = (q) => ['projectId', 'sessionId', 'taskId', 'type', 'status', 'layer'].some((k) => q?.[k])
+    || Number.isFinite(q?.from) || Number.isFinite(q?.to)
+  // 检索引擎由调用方显式选择；插件把配置里的 searchEngine 一路传下来，避免 UI 与模型工具用两套算法。
+  const searchWith = searchEngine === 'lexical-v1' ? searchEntriesLegacy : searchEntries
+
   return {
     add, verify, setLock, supersede,
+    reject: (id, opts) => verify(id, { ...opts, reject: true }),
     archive: (id, opts) => terminal(id, 'archive', opts),
     invalidate: (id, opts) => terminal(id, 'invalidate', opts),
     importSnapshot, replaceSnapshot, conflicts,
-    list: (filter = {}) => searchEntries(entries, { ...filter, q: filter.q ?? '' }),
-    search: (query = {}) => searchEntries(entries, query),
+    list: (filter = {}) => searchWith(entries, { ...filter, q: filter.q ?? '' }, hasNarrowing(filter) ? null : corpusIndex()),
+    search: (query = {}) => searchWith(entries, query, hasNarrowing(query) ? null : corpusIndex()),
     all: () => entries.slice(),
     snapshot,
     rebuildIndex: () => { indexCache = buildIndex(entries); return { tokens: indexCache.size, entries: entries.length } },
