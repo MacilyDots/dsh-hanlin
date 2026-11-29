@@ -47,7 +47,18 @@ export function visibleTo(entry, ctx) {
   return !!entry.projectId && Array.isArray(ctx.visibleProjects) && ctx.visibleProjects.includes(entry.projectId)
 }
 
-const SENSITIVE_RE = /(api[_-]?key|secret|token|password|passphrase|bearer|credential|private[_-]?key|-----BEGIN|sk-[A-Za-z0-9_-]{8,}|密码|凭据|密钥|令牌)/i
+// 高置信度凭据形态；不因普通技术词 token/cache/security 误过滤。
+const SENSITIVE_RE = new RegExp([
+  String.raw`(?:api[_-]?key|secret|password|passphrase|credential|private[_-]?key)\s*[:=]\s*\S+`,
+  String.raw`(?:token|auth(?:orization)?)\s*[:=]\s*(?:bearer\s+)?[A-Za-z0-9._~+/-]{12,}`,
+  String.raw`bearer\s+[A-Za-z0-9._~+/-]{12,}`,
+  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----`,
+  String.raw`sk-[A-Za-z0-9_-]{16,}`,
+  String.raw`AKIA[0-9A-Z]{16}`,
+  String.raw`gh[pousr]_[A-Za-z0-9]{20,}`,
+  String.raw`xox[baprs]-[A-Za-z0-9-]{10,}`,
+  String.raw`(?:密码|密钥|凭据|令牌)\s*[:=]\s*\S+`,
+].join('|'), 'i')
 export function isSensitiveText(text) { return SENSITIVE_RE.test(String(text ?? '')) }
 
 export function eligible(entry, ctx, now = Date.now()) {

@@ -132,6 +132,17 @@ export function apply(ctx, config = {}) {
   const closed = () => ({ ok: false, code: 'CLOSED' })
   const isAuthorized = (sessionId) => !revoked.has(sessionId)
     && !(typeof config.revocationFile === 'string' && config.revocationFile && fs.existsSync(config.revocationFile))
+  const UI_TOKEN = Symbol('hanlin-ui-local')
+  const uiTrusted = Object.freeze({ actor: 'user', confirmed: true, sessionId: 'ui:local', __ui: UI_TOKEN })
+  const trustedWriteGate = (trusted) => {
+    try {
+      if (trusted?.__ui === UI_TOKEN) return userGate({ source: 'dsh-hanlin-ui', confirmed: true, sessionId: 'ui:local' })
+      const gate = trustedUser(trusted)
+      if (!gate || typeof trusted.sessionId !== 'string' || !trusted.sessionId) return null
+      if (!isAuthorized(trusted.sessionId)) return null
+      return gate
+    } catch { return null }
+  }
 
   // AMC-1/2-R1：默认关闭；只注册 PromptContext，不新增工具/路由/权限。
   // 授权统一走主插件 isAuthorized；缺失或异常一律 fail-closed。
@@ -216,16 +227,42 @@ export function apply(ctx, config = {}) {
     }
     const unavailable = () => ({ ok: false, code: vpeError ?? 'VPE_UNAVAILABLE' })
     const vpeCtx = (trusted) => {
-      if (!trustedUser(trusted)) return null
-      if (trusted.sessionId && !isAuthorized(trusted.sessionId)) return null
-      const project = trusted.projectId ? { ok: true, projectId: trusted.projectId } : scope.projectIdFor(trusted.cwd)
-      return {
-        actor: 'user', confirmed: true, sessionId: trusted.sessionId ?? null, seq: 0,
-        visibleProjects: project.ok ? [project.projectId] : [],
-        projectId: project.ok ? project.projectId : null, global: false,
-        hostAttestor: trusted.hostAttestor, trialAuthorized: trusted.trialAuthorized === true,
-      }
+      try {
+        if (!trustedUser(trusted)) return null
+        if (typeof trusted.sessionId !== 'string' || !trusted.sessionId) return null
+        if (!isAuthorized(trusted.sessionId)) return null
+        // Public service context: project is derived from trusted cwd only.
+        if (typeof trusted.cwd !== 'string' || !trusted.cwd) return null
+        const project = scope.projectIdFor(trusted.cwd)
+        if (!project.ok) return null
+        if (trusted.projectId && trusted.projectId !== project.projectId) return null
+        return {
+          actor: 'user', confirmed: true, sessionId: trusted.sessionId, seq: 0,
+          visibleProjects: [project.projectId], projectId: project.projectId, global: false,
+          hostAttestor: trusted.hostAttestor, trialAuthorized: trusted.trialAuthorized === true,
+        }
+      } catch { return null }
     }
+    // Internal AMC callback context: project may come from config/session mapping, never request body.
+    const vpeCtxFromAmc = (amcCtx) => {
+      try {
+        if (typeof amcCtx?.sessionId !== 'string' || !amcCtx.sessionId) return null
+        if (!isAuthorized(amcCtx.sessionId)) return null
+        const project = amcCtx.projectId
+        if (typeof project !== 'string' || !project) return null
+        return {
+          actor: 'user', confirmed: true, sessionId: amcCtx.sessionId, seq: 0,
+          visibleProjects: [project], projectId: project, global: false,
+        }
+      } catch { return null }
+    }
+    const searchVpe = (ctx, query = {}) => rankWithG4({
+      entries: currentView(store.all()), query,
+      search: retrieve, limit: Math.min(100, Math.max(1, Number(query.limit) || 50)),
+      experienceStore, ctx, validator: query.validator,
+      expectedValidator: config.vpe.expectedValidator,
+      mode: query.mode === 'trial' ? 'trial' : 'normal',
+    })
     vpe = {
       enabled: true,
       status() {
@@ -251,21 +288,18 @@ export function apply(ctx, config = {}) {
         if (!experienceStore) return unavailable()
         const ctx = vpeCtx(trusted)
         if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
-        const entries = rankWithG4({
-          entries: currentView(store.all()), query,
-          search: retrieve, limit: Math.min(100, Math.max(1, Number(query.limit) || 50)),
-          experienceStore, ctx, validator: query.validator,
-          expectedValidator: config.vpe.expectedValidator,
-          mode: query.mode === 'trial' ? 'trial' : 'normal',
-        })
+        const entries = searchVpe(ctx, query)
         return { ok: true, entries }
       },
       addExperience(trusted = {}, input = {}) {
         if (disposed) return closed()
         if (!experienceStore) return unavailable()
-        if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
         const entry = store.all().find((e) => e.id === input.entryId)
         if (!entry) return { ok: false, code: 'NOT_FOUND' }
+        const visible = entry.scope === 'global' ? ctx.global === true : ctx.visibleProjects.includes(entry.projectId)
+        if (!visible) return { ok: false, code: 'SCOPE_DENIED' }
         return experienceStore.addExperience({ entry, payload: input.payload ?? {}, relation: input.relation }, { gate: vpeGate })
       },
       recordRetrieval(trusted = {}, input = {}) {
@@ -310,23 +344,50 @@ export function apply(ctx, config = {}) {
         const candidates = induceCandidates([{ ...event, schema: 'amc-event-v1' }])
         return { ok: true, candidates, requiresHumanReview: true, trialApplied: false, receiptCreated: false }
       },
-      lifecycle(input = {}) {
+      lifecycle(trusted = {}, input = {}) {
         if (disposed) return closed()
         if (!experienceStore) return unavailable()
-        const ctx = { actor: 'user', confirmed: true }
+        // SECURITY: only the trusted call context grants user authority; never input.*.
+        let ctx
+        try { ctx = vpeCtx(trusted) } catch { return { ok: false, code: 'UNAUTHORIZED' } }
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const op = String(input.operation ?? '')
+        if (!['counterexample', 'revalidate', 'revoke', 'supersede', 'growth'].includes(op)) {
+          return { ok: false, code: 'OPERATION_DENIED' }
+        }
+        const visible = (entry) => {
+          if (!entry) return false
+          if (entry.scope === 'global') return ctx.global === true
+          return ctx.visibleProjects.includes(entry.projectId)
+        }
+        const target = input.id ? experienceStore.getRow(input.id) : null
+        if (op !== 'growth') {
+          if (!target || target.type !== 'experience') return { ok: false, code: 'NOT_FOUND' }
+          const bound = store.all().find((e) => e.id === target.binding?.entryId)
+          if (!bound || !visible(bound)) return { ok: false, code: 'SCOPE_DENIED' }
+          const currentBinding = bindingOf(bound)
+          if (target.binding?.revision !== currentBinding.revision || target.binding?.contentHash !== currentBinding.contentHash) {
+            return { ok: false, code: 'BINDING_STALE' }
+          }
+        }
         try {
-          if (input.operation === 'counterexample') return recordCounterexample({ store: experienceStore, ...input, ctx, gate: vpeGate })
-          if (input.operation === 'revalidate') return revalidateExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
-          if (input.operation === 'revoke') return revokeExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
-          if (input.operation === 'supersede') return supersedeExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
-          if (input.operation === 'growth') return { ok: true, ...experienceGrowth({ store: experienceStore, ...input }) }
+          if (op === 'counterexample') return recordCounterexample({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (op === 'revalidate') return revalidateExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (op === 'revoke') return revokeExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (op === 'supersede') {
+            const entry = store.all().find((e) => e.id === input.entryId)
+            if (!entry || !visible(entry)) return { ok: false, code: 'SCOPE_DENIED' }
+            const { entry: _ignored, ...rest } = input
+            return supersedeExperience({ store: experienceStore, ...rest, entry, ctx, gate: vpeGate })
+          }
+          if (op === 'growth') return { ok: true, ...experienceGrowth({ store: experienceStore, ...input }) }
         } catch (error) { return { ok: false, code: error?.code ?? 'VPE_LIFECYCLE_FAILED' } }
         return { ok: false, code: 'UNKNOWN_OPERATION' }
       },
       snapshot(trusted = {}, input = {}) {
         if (disposed) return closed()
         if (!experienceStore) return unavailable()
-        if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        if (!vpeCtx(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
         const files = ['memory.json']
         if (fs.existsSync(experienceFile)) files.push('experience.json')
         return createSnapshot({ sourceDir: dataDir, snapshotDir: input.snapshotDir, files, createdAt: input.createdAt ?? Date.now(), storeEpoch: store.writerInfo().epoch })
@@ -334,7 +395,7 @@ export function apply(ctx, config = {}) {
       restore(trusted = {}, input = {}) {
         if (disposed) return closed()
         if (!experienceStore) return unavailable()
-        if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        if (!vpeCtx(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
         const ticket = { id: crypto.randomUUID(), at: Date.now(), scope: 'vpe-restore' }
         maintenanceTickets.add(ticket.id)
         try {
@@ -350,15 +411,17 @@ export function apply(ctx, config = {}) {
     if (amc) {
       amc.setVpeRecall((query, amcCtx) => {
         if (!experienceStore) return []
-        const trusted = { actor: 'user', confirmed: true, sessionId: amcCtx.sessionId, cwd: amcCtx.session?.header?.cwd }
+        // Internal callback context: projectId comes from AMC's trusted assembly context,
+        // never from a request body; public vpe.search still requires a verified cwd.
+        const ctx = vpeCtxFromAmc(amcCtx)
+        if (!ctx) return []
         // Headless first assembly may not expose the just-submitted task yet; fall back to
         // a small currently-qualified project experience set rather than injecting nothing.
-        const res = vpe.search(trusted, { q: query || '', limit: query ? 5 : 3, mode: 'normal' })
-        if (!res.ok) return []
+        const entries = searchVpe(ctx, { q: query || '', limit: query ? 5 : 3, mode: 'normal' })
         const out = []
-        for (const entry of res.entries) {
-          const check = vpe.resolve(trusted, entry.id)
-          if (!check.ok || check.applicable === false) continue
+        for (const entry of entries) {
+          const check = experienceStore.resolveExperience(entry, ctx)
+          if (!check.applicable) continue
           const binding = bindingOf(entry)
           const expRow = check.row ?? experienceStore.getRow?.(check.row?.id)
           const advice = expRow?.payload?.advice ?? expRow?.payload?.content
@@ -461,33 +524,33 @@ export function apply(ctx, config = {}) {
     },
     verify(trusted = {}, id, reasonOrOpts) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       const opts = (reasonOrOpts && typeof reasonOrOpts === 'object') ? reasonOrOpts : { reason: reasonOrOpts }
       return store.verify(id, { ...opts, gate })
     },
     setLock(trusted = {}, id, locked, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.setLock(id, locked === true, { gate, reason })
     },
     supersede(trusted = {}, id, input = {}, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.supersede(id, { layer: 'M2', kind: 'Fact', ...input }, { gate, reason })
     },
     reject(trusted = {}, id, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.reject(id, { gate, reason })
     },
     /** 人类显式恢复：只能针对同范围、同正文的历史条目，生成新候选待再审。 */
     restore(trusted = {}, id, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       const target = store.all().find((e) => e.id === id)
       if (!target) return { ok: false, code: 'NOT_FOUND' }
@@ -498,7 +561,7 @@ export function apply(ctx, config = {}) {
     },
     archive(trusted = {}, id, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.archive(id, { gate, reason })
     },
@@ -729,7 +792,7 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.verify({ actor: 'user', confirmed: true }, body.id, {
+      return fromStore(service.verify(uiTrusted, body.id, {
         reason: body.reason,
         title: body.title,
         content: body.content,
@@ -755,7 +818,7 @@ export function apply(ctx, config = {}) {
           results.push({ id: id ?? null, ok: false, code: 'INVALID' })
           continue
         }
-        const r = service.verify({ actor: 'user', confirmed: true }, id, {
+        const r = service.verify(uiTrusted, id, {
           reason: typeof item === 'object' ? (item.reason ?? body.reason ?? 'ui batch verify') : (body.reason ?? 'ui batch verify'),
           title: typeof item === 'object' ? item.title : undefined,
           content: typeof item === 'object' ? item.content : undefined,
@@ -775,7 +838,7 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.setLock({ actor: 'user', confirmed: true }, body.id, body.locked === true, body.reason))
+      return fromStore(service.setLock(uiTrusted, body.id, body.locked === true, body.reason))
     })
 
     route('/supersede', ['POST'], async (request) => {
@@ -784,7 +847,7 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
       if (typeof body?.content !== 'string' || !body.content.trim()) return json({ ok: false, error: '缺少新内容' }, 400)
-      return fromStore(service.supersede({ actor: 'user', confirmed: true }, body.id, {
+      return fromStore(service.supersede(uiTrusted, body.id, {
         layer: body.layer ?? 'M2',
         kind: body.kind ?? 'Fact',
         title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
@@ -796,7 +859,7 @@ export function apply(ctx, config = {}) {
 
     route('/checkup', ['GET'], async () => {
       // 只读：不写盘、不调模型、不自动整理；与 /status 同为无副作用读取。
-      const report = service.checkup({ actor: 'user', confirmed: true })
+      const report = service.checkup(uiTrusted)
       if (!report?.ok) return fromStore(report)
       return json(report)
     })
@@ -806,7 +869,7 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.reject({ actor: 'user', confirmed: true }, body.id, body.reason ?? 'ui reject'))
+      return fromStore(service.reject(uiTrusted, body.id, body.reason ?? 'ui reject'))
     })
 
     route('/restore', ['POST'], async (request) => {
@@ -815,7 +878,7 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
       const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason : 'ui restore'
-      return fromStore(service.restore({ actor: 'user', confirmed: true }, body.id, reason))
+      return fromStore(service.restore(uiTrusted, body.id, reason))
     })
 
     route('/archive', ['POST'], async (request) => {
@@ -823,7 +886,7 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.archive({ actor: 'user', confirmed: true }, body.id, body.reason))
+      return fromStore(service.archive(uiTrusted, body.id, body.reason))
     })
   }
 
@@ -842,3 +905,6 @@ export function apply(ctx, config = {}) {
   })
   return service
 }
+
+
+
