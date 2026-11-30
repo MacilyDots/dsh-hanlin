@@ -233,6 +233,52 @@ window.__ModuleLoader__.load({
   cursor: pointer;
   user-select: none;
 }
+.hl-batch-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.hl-batch-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 150px;
+  padding: 5px;
+  border-radius: 8px;
+  border: 1px solid var(--hl-border);
+  background: var(--hl-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hl-batch-menu button {
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hl-fg);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.hl-batch-menu button:hover {
+  background: var(--hl-accent-soft);
+}
+.hl-batch-menu button.danger {
+  color: var(--hl-danger);
+}
+.hl-batch-menu button.danger:hover {
+  background: var(--hl-danger-soft);
+}
+.hl-batch-menu .hl-batch-hint {
+  padding: 4px 10px 6px;
+  color: var(--hl-muted);
+  font-size: 11px;
+  border-top: 1px solid var(--hl-border);
+  margin-top: 2px;
+}
 .hl-drawer {
   margin-top: 14px;
   padding: 14px;
@@ -504,6 +550,7 @@ window.__ModuleLoader__.load({
       const [expanded, setExpanded] = React.useState({})
       const [detailIds, setDetailIds] = React.useState({})
       const [selectedIds, setSelectedIds] = React.useState({})
+      const [batchMenuOpen, setBatchMenuOpen] = React.useState(false)
       const [drafts, setDrafts] = React.useState({})
       const [reviseTarget, setReviseTarget] = React.useState(null)
       const [reviseContent, setReviseContent] = React.useState('')
@@ -520,6 +567,11 @@ window.__ModuleLoader__.load({
       const [createProjectId, setCreateProjectId] = React.useState('')
       const [createTitle, setCreateTitle] = React.useState('')
       const [createContent, setCreateContent] = React.useState('')
+      // 运行状态/体检面板与自动记忆紧急开关（/amc-status、/vpe-status、/checkup、/pause、/resume）
+      const [diagOpen, setDiagOpen] = React.useState(false)
+      const [diag, setDiag] = React.useState(null)
+      const [diagBusy, setDiagBusy] = React.useState(false)
+      const [paused, setPaused] = React.useState(false)
 
       const load = React.useCallback(async (opts = {}) => {
         const nextStatus = opts.status ?? statusFilter
@@ -588,6 +640,36 @@ window.__ModuleLoader__.load({
         load()
       }, [statusFilter, layerFilter])
 
+      const loadDiag = React.useCallback(async () => {
+        setDiagBusy(true)
+        try {
+          const [amc, vpe, checkup] = await Promise.all([
+            api('/amc-status').catch((e) => ({ ok: false, code: String(e?.message ?? e) })),
+            api('/vpe-status').catch((e) => ({ ok: false, code: String(e?.message ?? e) })),
+            api('/checkup').catch((e) => ({ ok: false, code: String(e?.message ?? e) })),
+          ])
+          setDiag({ amc, vpe, checkup })
+          setPaused(amc?.paused === true)
+        } finally {
+          setDiagBusy(false)
+        }
+      }, [])
+
+      const togglePause = async () => {
+        setDiagBusy(true)
+        setError('')
+        try {
+          const next = !paused
+          await api(next ? '/pause' : '/resume', { method: 'POST', body: JSON.stringify({ confirm: true }) })
+          setPaused(next)
+          await loadDiag()
+        } catch (e) {
+          setError(`切换失败：${String(e?.message ?? e)}`)
+        } finally {
+          setDiagBusy(false)
+        }
+      }
+
       React.useLayoutEffect(() => {
         scrollPanelToTop(rootRef.current)
       }, [])
@@ -644,25 +726,30 @@ window.__ModuleLoader__.load({
         setSelectedIds(next)
       }
 
-      const runBatchVerify = async () => {
+      const runBatch = async (action) => {
         if (chosenIds.length === 0) return
+        setBatchMenuOpen(false)
         setBusyId('__batch__')
         setError('')
         try {
           const items = chosenIds.map((id) => {
             const row = candidateRows.find((r) => r.id === id)
+            if (action !== 'verify') return { id }
             const d = drafts[id] || (row ? defaultDraftFor(row) : {})
             return {
               id,
               layer: d.layer,
               kind: d.kind,
               scope: d.layer === 'M4' ? d.scope : 'project',
-              reason: 'ui batch verify',
             }
           })
-          const res = await api('/verify-batch', { method: 'POST', body: JSON.stringify({ items, confirm: true }) })
+          const res = await api('/batch', {
+            method: 'POST',
+            body: JSON.stringify({ action, items, confirm: true, reason: `ui batch ${action}` }),
+          })
+          const label = action === 'verify' ? '确认' : action === 'reject' ? '拒绝' : '归档'
           if (res.failed > 0) {
-            setError(`批量确认完成：成功 ${res.succeeded} 条，失败 ${res.failed} 条`)
+            setError(`批量${label}完成：成功 ${res.succeeded} 条，失败 ${res.failed} 条`)
           }
           setSelectedIds({})
           await load()
@@ -871,6 +958,38 @@ window.__ModuleLoader__.load({
 
         h('div', { className: 'hl-note' }, '层级表示用途（底档/随记/实录/决议/律令），类型表示性质（事实/决策/主张/假设）；M4 固定为律令。'),
 
+        // 运行状态、体检结果与"暂停自动记忆"紧急开关（本机 UI 可达，不必改配置重启）
+        h('div', { className: 'hl-actions', style: { marginBottom: 8, flexWrap: 'wrap', gap: 8 } },
+          h('button', {
+            type: 'button',
+            className: 'hl-btn sm',
+            disabled: diagBusy || !uiEnabled,
+            onClick: async () => {
+              const next = !diagOpen
+              setDiagOpen(next)
+              if (next) await loadDiag()
+            },
+          }, diagOpen ? '收起状态与体检' : '运行状态与体检'),
+          h('button', {
+            type: 'button',
+            className: paused ? 'hl-btn sm danger' : 'hl-btn sm',
+            disabled: diagBusy || !uiEnabled,
+            onClick: togglePause,
+          }, paused ? '恢复自动记忆' : '暂停自动记忆'),
+          paused ? h('span', { className: 'hl-note' }, '已暂停：停止自动采集与注入；人工审核/纠错仍可用') : null),
+        diagOpen
+          ? h('div', {
+            className: 'hl-note',
+            style: { whiteSpace: 'pre-wrap', fontFamily: 'monospace', marginBottom: 8, lineHeight: 1.6 },
+          }, diagBusy || !diag
+            ? '读取中…'
+            : [
+              `AMC: ${diag.amc?.ok ? `assemblies=${diag.amc.assemblies} cacheHits=${diag.amc.cacheHits} cacheMisses=${diag.amc.cacheMisses} budgetBlocked=${diag.amc.budgetBlocked} paused=${diag.amc.paused}` : (diag.amc?.code ?? '不可用')}`,
+              `VPE: ${diag.vpe?.ok ? `available=${diag.vpe.available} recovery=${diag.vpe.recovery?.state ?? '?'} rows=${JSON.stringify(diag.vpe.experience?.counts ?? {})} reason=${diag.vpe.reason ?? 'ok'}` : (diag.vpe?.code ?? '不可用')}`,
+              `体检: ${diag.checkup?.ok ? `条目=${JSON.stringify(diag.checkup.stats?.counts ?? {})} 冲突对=${diag.checkup.conflictScan?.matchedPairs ?? 0} 重复组=${(diag.checkup.duplicates ?? []).length} 已过期=${(diag.checkup.expiredCandidates ?? []).length} 候选积压=${(diag.checkup.candidateBacklog ?? []).length}` : (diag.checkup?.code ?? '不可用')}`,
+            ].join('\n'))
+          : null,
+
         candidateRows.length > 0 ? h('div', { className: 'hl-batch-bar' },
           h('label', { className: 'hl-check-label' },
             h('input', {
@@ -880,12 +999,22 @@ window.__ModuleLoader__.load({
             }),
             h('span', null, `全选当前页待审核 (${candidateRows.length}) · 默认已按规则预填建议分层`)),
           h('div', { className: 'hl-actions' },
-            h('button', {
-              type: 'button',
-              className: 'hl-btn primary sm',
-              disabled: chosenIds.length === 0 || busyId === '__batch__',
-              onClick: runBatchVerify,
-            }, busyId === '__batch__' ? '确认中...' : `批量确认所选 (${chosenIds.length})`))) : null,
+            h('div', { className: 'hl-batch-wrap' },
+              h('button', {
+                type: 'button',
+                className: 'hl-btn primary sm',
+                disabled: chosenIds.length === 0 || busyId === '__batch__',
+                'aria-haspopup': 'menu',
+                'aria-expanded': batchMenuOpen ? 'true' : 'false',
+                onClick: () => setBatchMenuOpen((v) => !v),
+              }, busyId === '__batch__' ? '处理中...' : `批量处理 (${chosenIds.length})`),
+              batchMenuOpen && chosenIds.length > 0 && busyId !== '__batch__'
+                ? h('div', { className: 'hl-batch-menu', role: 'menu' },
+                  h('button', { type: 'button', role: 'menuitem', onClick: () => runBatch('verify') }, '确认生效'),
+                  h('button', { type: 'button', role: 'menuitem', className: 'danger', onClick: () => runBatch('reject') }, '拒绝'),
+                  h('button', { type: 'button', role: 'menuitem', onClick: () => runBatch('archive') }, '归档'),
+                  h('div', { className: 'hl-batch-hint' }, '拒绝/归档只对候选有效'))
+                : null))) : null,
 
         error ? h('div', { className: 'hl-error', role: 'status' }, error) : null,
 
@@ -997,7 +1126,7 @@ window.__ModuleLoader__.load({
                   h('option', { value: 'global' }, '全局生效')) : null) : null,
 
               h('div', { className: 'hl-card-foot' },
-                h('span', { className: 'hl-meta' }, `${r.id} · ${r.actor || 'user'} · v${r.version || 1}`),
+                h('span', { className: 'hl-meta' }, `${r.id} · ${r.actor || 'user'} · v${r.version || 1}${r.rev ? ` · rev=${r.rev}` : ''}`),
                 h('div', { className: 'hl-actions' },
                   h('button', {
                     type: 'button',

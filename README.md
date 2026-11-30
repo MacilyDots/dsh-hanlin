@@ -6,30 +6,50 @@
 
 *宣传图为按实机 CSS 渲染的脱敏演示界面，不是运行截图。*
 
-面向 **DeepSeek Harness（DSH）** 的独立、轻量、自主可控权威记忆插件：**AI 提草案、人掌终审权、按需主动检索、零后台模型费用**。
+面向 **DeepSeek Harness（DSH）** 的外部记忆与可信经验学习插件：**人掌终审权、按需检索与可选自动记忆循环（AMC）、带验证门禁的程序性经验（VPE）、零外部依赖、零后台收费模型费用**。
 
 ---
 
 ## 为什么做翰林院？
 
-在长期使用 AI 辅助研发与日常研究时，传统记忆插件往往存在四个痛点：
+在长期使用 AI 辅助研发与研究时，传统记忆插件往往存在四个痛点：
 
-1. **AI 擅自覆写重要规矩**：自动记忆通道容易把模型的临时猜测当成长期事实，甚至替换掉用户已经固定（pinned）的硬约束。
+1. **AI 擅自覆写重要规矩**：自动记忆通道容易把模型的临时猜测当成长期事实，甚至替换掉用户已经锁定的硬约束。
 2. **每轮硬塞热记忆，烧 Token 且毁缓存**：无论当前对话需不需要历史背景，每轮都在系统提示词里塞入大段记忆，不仅浪费上下文额度，还会破坏 Prompt KV Cache 前缀命中。
 3. **后台静默调模型**：空闲审查、每轮自动提取或后台压缩都会在无感知的情况下持续产生额外模型费用。
 4. **重型基础设施负担**：个人工作流并不需要单独维护向量数据库、embedding 服务或复杂的云端同步后端。
 
-**翰林院（`dsh-hanlin`）** 使用零第三方依赖的纯 ESM 核心。记忆由用户审核，存储可直接读取，检索按需触发。
+**翰林院（`dsh-hanlin`）** 使用零第三方依赖的纯 ESM 核心：默认按需检索、零后台模型调用；同时提供可选的**自动记忆循环（AMC）**与**程序性经验学习（VPE）**，由用户自主决定是否开启。
 
 ---
 
-## v0.2.0 更新
+## v0.3.0 更新
 
-- **王朝 Bridge 契约导出**。外部集成方可通过 `dsh-hanlin/bridge` 使用 Bridge v1。[王朝 Bridge 契约](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md)
-- **检索升级与算法切换**。默认沿用 0.1.1 的 `lexical-v1`（零退化），可将 `searchEngine` 设为 `bm25-v2` 启用新引擎。BM25 采用中文 bigram、词项加权和文档长度归一化，并对精确匹配的路径、命令、错误码和标识符加权。状态权重仅用于排序微调，最高为 1.10×。
-- **只读体检、去重与防复活**。`hanlin_memory_checkup` 提供重复项、过期生效项、候选积压、潜在冲突和统计信息，全程只读且无模型调用。模型重复提交与已生效条目完全相同的内容时，幂等返回既有条目。重提近期被人工拒绝的内容会返回 `RECENTLY_REJECTED`，重提已替代或已证伪的内容会返回 `REVIVAL_BLOCKED`。只有用户显式调用 `restore` 才能重新生成候选，仍需审核。`verify` 禁止直接复活已归档或已替代条目。
+### 1. 自动记忆循环（AMC，默认关闭）
+- **缓存安全的增量快照注入**：通过官方 `ctx.systemPrompt.context` 注册动态上下文，仅在命中集、权限或版本变化时追加 `<system-reminder>` 快照，不改写系统提示词稳定前缀，保护 KV Cache 命中率。
+- **首轮精确捕获与抗污染**：监听 `agent/inbox/claimed` / `agent/inbox/inserted` 与 `agent/inbox/discarded`，在系统提示词装配前剥离宿主注入（`<system-reminder>`、运行时提示等）提取真实用户提问；内置短闲聊拦截（过短且无高区分度标识符的指令不触发召回），避免无关误命中。
+- **分级 Token 预算与冲突控制**：默认单次快照预算 P0 稳定记忆 `512` / P1 任务召回 `1,000` / 合计 `1,512` / 会话累计 `4,096` tokens（单条超预算自动跳过，避免饿死其余条目）；同层同类型同项目且同标题的冲突事实仅注入最新一条并标注 `[冲突未决×N]`。
+- **凭据防泄漏过滤**：自动注入与检索均跳过高置信度凭据/私钥文本（支持半角及全角 `：`/`＝` 写法）。
+- **可选确定性事件采集与候选归纳（默认关闭）**：开启 `amc.capture` 后按 `amc-event-v1` 记录工具与回合事件；开启 `amc.induction` 后仅对**跨会话重复成功模式**或**归并后的明确失败事件**生成 `M1/Draft/Unverified` 候选（自动忽略 `hanlin_*` 自指操作、空工具名与未知结果，绝不自动晋级）。
 
-冻结的 17 题评测中，`lexical-v1` 的 R@5 为 1.000、MRR 为 0.924；`bm25-v2` 的 R@5 为 0.957、MRR 为 0.935。合成语料的 100、1,000、10,000 条规模下，两者 R@5 均为 0.964；10,000 条时 `bm25-v2` 的 MRR 为 0.893（`lexical-v1` 为 0.857），热查询 p95 为 10.3 ms（`lexical-v1` 为 20.5 ms），误召回 82 条（`lexical-v1` 为 100 条）。依赖和后台模型调用仍为零。[检索评测报告](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md)
+### 2. 带验证门禁的程序性经验（VPE，默认关闭）
+- **独立存储与单向弱引用**：经验数据存储在独立 `experience.json` 中，通过 `entryId + revision + contentHash` 单向绑定至 `memory.json` 条目；`memory.json` 保持零扩展字段，与 `v0.2.0` 完全双向兼容，无跨文件强事务。
+- **严格试用状态机与客观回执**：维护 `retrieved → trial_applied → outcome_recorded → verified/invalid` 状态流转与 `G3-O`（客观验证）/ `G3-M`（人工确认）/ `G3-A`（Agent 自报）三级回执。自动注入强制要求存在 `state='verified'` 的试用记录，且严格区分「检索命中 ≠ 采用 ≠ 任务成功」。
+- **一致性快照与恢复**：支持 `hanlin-snapshot-manifest-v1` 清单哈希校验与写前备份恢复，区分写锁互斥与内容完整性校验。
+
+### 3. 在线治理与性能升级
+- **免重启紧急开关与只读诊断**：新增 `POST /api/dsh-hanlin/pause` 与 `/resume`（即时暂停/恢复自动采集与注入，不影响审核与纠错），新增 `GET /api/dsh-hanlin/amc-status`、`/vpe-status`，`/list?q=<mem-id>` 支持按 ID 精确反查并返回 `rev`。
+- **批量审核与任务态入口**：新增 `POST /api/dsh-hanlin/batch` 统一批量确认/拒绝/归档待审候选；`/entry` 与 `hanlin_memory_submit` 支持 `asTask: true` 写入可跨会话延续的 `M1` 任务里程碑（需人工确认）。
+- **状态接口 O(1) 化**：`/status` 移除全库 O(n²) 冲突扫描，按需体检统一走 `/checkup`（按组扫描并设上限，避免大库 OOM）。
+- **离线 CLI 扩展**：`tools/manage.mjs` 新增 `help`、`reject`、`restore`、`checkup` 与 `vpe` 子命令。
+
+---
+
+## v0.2.0 核心能力延续
+
+- **王朝 Bridge v1**：外部集成方可通过 `dsh-hanlin/bridge` 接入受控接口。[王朝 Bridge 契约](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md)
+- **双引擎检索**：默认沿用 `lexical-v1`（零退化），可选切换 `bm25-v2`（中文 bigram、词项加权、文档长度归一化与精确标识符/路径/错误码加权）。[检索评测报告](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md)
+- **只读体检与防复活**：`hanlin_memory_checkup` 只读检查重复、过期、积压与冲突；防复活区分幂等、近期拒绝（`RECENTLY_REJECTED`）、替代/证伪拦截（`REVIVAL_BLOCKED`）与显式恢复。
 
 ---
 
@@ -37,12 +57,12 @@
 
 ### 适合
 - 长期维护代码库、研究项目或技术方案，需要跨会话稳定沉淀项目事实（M2）、架构决议（M3）与硬性规范（M4）；
-- 对商业 API 成本与 Prompt KV Cache 命中率敏感，希望零后台模型费用、按需主动检索；
-- 希望每一条进入长期记忆的内容都可审计、可人工把关，并支持版本演进（`v1 → v2`）与历史时点回溯；
+- 希望在**默认零自动注入**与**可选缓存安全自动记忆循环（AMC）**之间自由切换，并保持零后台收费模型调用；
+- 希望每一条进入长期记忆与经验库的内容都可审计、可人工把关，并支持版本演进（`v1 → v2`）与双时态回溯；
 - 偏好单文件本地 JSON、无需额外部署向量库或后台服务的个人工作流。
 
 ### 不太适合
-- 希望"装上就完全不管"、全自动静默记录与每轮自动注入的用户；
+- 需要把已注入对话历史的记忆从模型上下文中强制物理抹除或从服务商侧撤回的场景（见下文「安全边界与已知限制」）；
 - 需要海量非结构化文档语义检索或跨多人实时协作的知识库场景。
 
 ---
@@ -53,8 +73,8 @@
 
 | 层级 | 中文名称 | 英文 | 用途定位 |
 |---|---|---|---|
-| **M0** | 底档 | Source | 原始证据的引用与锚点（约定不复制会话正文；未做程序强制） |
-| **M1** | 随记 | Notes | 短期会话备忘、当前任务进度 |
+| **M0** | 底档 | Source | 原始证据的引用与锚点（约定不复制会话正文） |
+| **M1** | 随记 | Notes | 短期会话备忘、经确认的项目任务进度 |
 | **M2** | 实录 | Record | 项目客观事实、技术根因、环境约束 |
 | **M3** | 决议 | Resolution | 架构裁决、方案选型与变更结论 |
 | **M4** | 律令 | Statute | 长期个人规范与制度约束（可设为全局生效） |
@@ -75,35 +95,46 @@
 ![翰林院待审核与批量确认](https://raw.githubusercontent.com/MacilyDots/dsh-hanlin/main/assets/hanlin-showcase-review.png)
 
 ### 1. 人机权责分离：AI 提草案，人掌终审权
-- 模型调用 `hanlin_memory_submit` 创建的记录均为**「待审核（`candidate`）」**，经用户确认生效后才进入日常检索。
+- 模型调用 `hanlin_memory_submit` 或自动归纳生成的记录均为**「待审核（`candidate`）」**，经用户确认生效后才进入日常检索与自动注入。
 - 内置纯本地确定性规则 `suggestClassification`，在导入、新建或提交时自动建议所属层级（M1–M4）与类型，**0 额外模型调用**。
 - 只有经过用户可信上下文确认（`verify`）后，记忆才转为「已生效（`active`）」。
 - 支持**「已锁定（`locked`）」**：内核级程序门禁，AI 永远无法修改、覆盖、归档或解锁已锁定条目。
 
-### 2. 按需检索，保 KV Cache、0 后台费用
-- 不做每轮自动热注入；模型仅在任务涉及项目历史、既定决策、踩坑经验或个人规则时，主动调用 `hanlin_memory_search` 检索（单次最多返回 10 条）。
+### 2. 检索隔离与提示词防注入
 - **检索范围严格隔离**：仅返回「当前项目下已生效记忆」+「明确标记为全局生效且经用户确认的 `M4 律令`」。
 - **防提示词注入**：历史记忆中的可疑指令性文本会自动包装 `[DATA]` 前缀，仅作数据参考，不提升为系统指令。
 
 ### 3. 双时态与版本化留痕
 - 同时记录**业务有效时间**（`validAt` / `invalidAt`）与**系统认知时间**（`createdAt` / `expiredAt` / `archivedAt`），支持按历史时点回溯查询（`as-of`）。
-- 修正已生效决策走版本化替代（`supersede`）：保留旧版本与变更原因（`v1 → v2`），防止历史错误方案静默复活。
-- 归档不物理删除，随时可查回。
+- 修正已生效决策走版本化替代（`supersede`）：保留旧版本与变更原因（`v1 → v2`），防止历史错误方案静默复活；归档不物理删除。
 
 ### 4. 单文件 JSON + 跨进程唯一写者
-- **纯本地存储**：单文件 `memory.json`（上限 5,000 条记忆 / 1,000 条审计日志），人类可读、易于备份与 Diff 审计。
-- **纯 JS 检索**。内置分词、精确 ID 召回与关系边检索，无需 SQLite 或向量库。
+- **纯本地存储**：`memory.json`（上限 5,000 条记忆 / 1,000 条审计日志）与可选独立 `experience.json`，人类可读、易于备份与 Diff 审计。
 - **跨进程事务安全**：基于 `canonicalDir`（含 Windows Junction 规范化）的跨进程文件锁、append-only 单调递增 Epoch Fencing、Copy-on-Write 原子落盘（`tmp + fsync + rename`），以及残留 `.tmp` 故障关闭（fail-closed）。
 
 ### 5. 原生桌面端「翰林」工作台
 - 挂载于 DSH 会话顶部平行标签栏（`conversation.view`，与「对话 / 轨迹 / 挂载文件 / 统计」并列），不挤占输入框空间。
-- 支持响应式多列卡片网格（1–4 列自适应，底部留白避让输入栏）、全中文标签、关键词/层级/状态筛选、待审核卡片**内联编辑正文/分层**、**全选批量确认**、内联新建与版本化修正。
+- 支持响应式多列卡片网格、全中文标签、关键词/ID/层级/状态筛选、待审核卡片**内联编辑正文/分层**、**全选与批量确认/拒绝/归档**、内联新建、版本化修正及运行态紧急暂停。
 
 ---
 
-## 安装与配置
+## 安装与保守默认配置
 
-从 npm 安装（在目标 DSH profile 内执行）：`npm install dsh-hanlin`。也可以将发布包解压/链接到 profile 的 `node_modules\dsh-hanlin`。随后在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置：
+从 npm 安装（在目标 DSH profile 内执行）：`npm install dsh-hanlin`。也可以将发布包解压/链接到 profile 的 `node_modules\dsh-hanlin`。随后在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置。
+
+### 新安装默认状态（保守策略）
+
+| 功能 | 默认状态 | 说明 |
+|---|---|---|
+| 基础记忆管理（存储 / 检索 / UI / CLI） | **ON** | 默认开箱可用 |
+| AMC 自动记忆注入（`amc.enabled`） | **OFF** | 需用户显式开启 |
+| AMC 自动事件采集（`amc.capture.enabled`） | **OFF** | 需用户显式开启 |
+| AMC 自动候选归纳（`amc.induction.enabled`） | **OFF** | 需用户显式开启 |
+| VPE 程序性经验（`vpe.enabled`） | **OFF** | 需用户显式开启 |
+| Debug 诊断日志（`amc.debug`） | **OFF** | 仅调试时显式开启 |
+| 独立后台收费模型调用 | **OFF** | 核心与 AMC/VPE 均零后台模型调用 |
+
+> 兼容升级会保留已有配置，不会强制重置用户已设置的参数。
 
 ```yaml
 - insert:
@@ -115,6 +146,15 @@
         uiEnabled: true
         memoryMode: builtin
         searchEngine: lexical-v1
+        amc:
+          enabled: false
+          capture:
+            enabled: false
+          induction:
+            enabled: false
+          debug: false
+        vpe:
+          enabled: false
 ```
 
 `dataDir` 留空时按 profile 隔离，不回退到 `cwd`、生产记忆目录或其他 profile。显式配置的已有目录会继续使用原有 `memory.json`，升级不会静默迁移数据。
@@ -125,7 +165,21 @@
 | `projectRoots` | 否 | 显式登记的项目根目录与 `projectId` 映射，按最长前缀匹配；未登记目录各自按 `cwd:<规范化路径>` 隔离，Git 根目录不会自动扩权。 |
 | `uiEnabled` | 否 | 默认 `true`；显式 `false` 时不注册管理 API，客户端页签只显示停用说明，核心记忆工具仍可用。 |
 | `memoryMode` | 否 | `builtin`（独立运行，默认）或 `hanlin-service`（由外部集成方经服务接口访问）。 |
-| `searchEngine` | 否 | `lexical-v1`（默认，0.1.1 原算法）或 `bm25-v2`（新引擎，支持中文 bigram、词项加权与精确锚点加权。在 10,000 条评测中 MRR 更高、p95 耗时更低，冻结的 17 题中有 1 条同义词查询漏召回）。 |
+| `searchEngine` | 否 | `lexical-v1`（默认，零退化原算法）或 `bm25-v2`（支持中文 bigram、词项加权与精确锚点加权）。 |
+| `amc` | 否 | 自动记忆循环配置，子项 `enabled` / `capture.enabled` / `induction.enabled` / `debug` 默认均为 `false`。 |
+| `vpe` | 否 | 程序性经验配置，`enabled` 默认 `false`；启用后在同一数据目录读写独立 `experience.json`。 |
+
+---
+
+## 安全边界与已知限制（请务必知悉）
+
+1. **历史上下文撤权限制**：由于宿主会话消息采用追加历史模型，当会话中途发生权限撤销、记忆归档或通过 `/pause` 停用自动注入时，翰林会**立即停止后续新注入**并声明旧快照失效，但**无法从已发送的历史消息中物理移除旧文本，也无法从模型服务商侧撤回已传输的数据**（`providerRetraction: NOT_POSSIBLE`）。若涉及强撤权要求，请立即**新建干净会话**或暂停受影响会话。
+2. **尚未完成端到端实证的能力（不作支持承诺）**：
+   - 宿主真实触发 `/compact` 压缩后的端到端请求级快照重建尚未完成完整实机闭环验证；
+   - 跨不同模型/Provider 切换时的连续性效果尚未完成实机对照验证；
+   - 派生记忆目前不持有上游来源指针，纠正来源记忆后已派生的条目不会自动级联失效；
+   - 文件锁不含跨机心跳与 TTL，异机名残留锁需人工确认后清理。
+3. **凭据与高敏数据**：请勿将真实密钥、口令或个人高敏凭据写入记忆库或准入未脱敏目录。
 
 ---
 
@@ -133,31 +187,35 @@
 
 ### 模型可用工具
 - `hanlin_memory_search`：按宿主可信 `sessionId` 与 `cwd` 派生项目范围，按需检索当前有效记忆（忽略模型自报的 `sessionId`/`cwd`/`projectId`）。
-- `hanlin_memory_submit`：以 1–3 句高密度格式提交候选记忆（保留路径、命令、参数、错误码等硬锚点），自动或手动指定 `layer` 与 `kind`。
+- `hanlin_memory_submit`：以 1–3 句高密度格式提交候选记忆（保留路径、命令、参数、错误码等硬锚点），支持指定 `layer`、`kind` 与 `asTask`。
 - `hanlin_memory_checkup`：只读检查重复项、过期生效项、候选积压、潜在冲突与统计；不写盘、不调用模型。
 
-### 管理 API
-
-以下在线管理路由在 `uiEnabled: true` 时可用。
+### 管理 API（`uiEnabled: true` 时可用）
 
 | 路由 | 用途 |
 |---|---|
-| `GET /api/dsh-hanlin/checkup` | 查看只读体检结果。 |
-| `POST /api/dsh-hanlin/reject` | 拒绝候选，需提供 `confirm`。 |
-| `POST /api/dsh-hanlin/restore` | 显式恢复为新候选，需提供 `confirm`。新候选仍需审核。 |
+| `GET /api/dsh-hanlin/status` / `checkup` / `amc-status` / `vpe-status` | 只读查看库状态、体检、AMC 与 VPE 运行状态。 |
+| `GET /api/dsh-hanlin/list` | 列表与筛选（支持 `q=<mem-id>` 精确反查）。 |
+| `POST /api/dsh-hanlin/entry` / `verify` / `verify-batch` / `batch` | 确认、批量处理（`verify`/`reject`/`archive`）及显式创建条目。 |
+| `POST /api/dsh-hanlin/reject` / `restore` / `archive` / `supersede` / `lock` | 拒绝、恢复、归档、版本替代与锁定（写操作均需 `confirm`）。 |
+| `POST /api/dsh-hanlin/pause` / `resume` | 免重启紧急暂停/恢复 AMC 自动采集与注入（需 `confirm`）。 |
 
 ### 离线管理 CLI（DSH 停机维护 / 导入 / 恢复时使用）
-由于采用跨进程唯一写者锁，**DSH 运行期间请直接使用顶部「翰林」Tab 进行在线管理**；仅在 DSH 停机维护时使用 `tools/manage.mjs`。CLI 不会默认使用 `cwd`，必须显式传入 `--data-dir`；若提示 `LOCK_HELD`，说明宿主仍持有写锁，请改用翰林 UI 或完全退出 DSH 后重试。
+由于采用跨进程唯一写者锁，**DSH 运行期间请直接使用顶部「翰林」Tab 进行在线管理**；仅在 DSH 停机维护时使用 `tools/manage.mjs`。CLI 必须显式传入 `--data-dir`；若提示 `LOCK_HELD`，说明宿主仍持有写锁，请改用翰林 UI 或完全退出 DSH 后重试。
 
 ```powershell
-# 查看状态与列表
+# 查看帮助、状态与列表
+node tools/manage.mjs help
 node tools/manage.mjs status --data-dir <数据目录>
 node tools/manage.mjs list --data-dir <数据目录> --all --limit 100
 
-# 确认、锁定与归档（写操作必须带 --confirm）
+# 确认、拒绝、恢复、锁定、归档与只读体检（写操作必须带 --confirm）
 node tools/manage.mjs verify --data-dir <数据目录> --id <id> --confirm
+node tools/manage.mjs reject --data-dir <数据目录> --id <id> --confirm
+node tools/manage.mjs restore --data-dir <数据目录> --id <id> --confirm
 node tools/manage.mjs lock --data-dir <数据目录> --id <id> --confirm
 node tools/manage.mjs archive --data-dir <数据目录> --id <id> --confirm
+node tools/manage.mjs checkup --data-dir <数据目录>
 
 # 维护导入（需同时具备 --maintenance --confirm 且 --maintenance-token 匹配环境变量 HANLIN_MAINTENANCE_TOKEN）
 node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --maintenance --confirm --maintenance-token <token>
@@ -173,28 +231,6 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 |---|---|---|
 | **独立模式**（默认，`memoryMode: builtin`） | DSH 内的模型工具、翰林 Tab、离线 CLI | 不需要。不加载任何王朝模块，也不需要伪造会话或任期 |
 | **Bridge v1**（`dsh-hanlin/bridge`） | 外部集成方（如王朝首辅、都察院）在**进程内**构造的适配器 | 需要调用方自己提供可信认证回调；翰林不依赖王朝运行时 |
-
-Bridge 只是核心之上的一层受控接口，不复制写入体系：默认的 `search` 就是插件模型工具用的检索，默认的 `submit` 就是同一个 `store.add`，两边看到同一份数据、同一套审核状态。
-
-```js
-import { openMemoryStore, userGate } from 'dsh-hanlin'
-import { createBridge } from 'dsh-hanlin/bridge'
-
-const store = openMemoryStore({ file: dataDir + '/memory.json', gate: userGate({ confirmed: true }) })
-
-const bridge = createBridge({
-  store,
-  // 唯一信任来源：由宿主自己认证调用方，返回 grant。
-  resolveTrustedContext: async ({ hostContext }) => authenticateHost(hostContext),
-})
-
-bridge.getCapabilities()   // 版本、能力、限制、错误码、兼容策略（静态，无需授权）
-await bridge.search({ contractVersion: 1, query: { q: '写锁', limit: 10 } }, hostContext)
-await bridge.submitCandidate({
-  contractVersion: 1,
-  entry: { layer: 'M2', kind: 'Fact', content: '候选正文' },
-}, hostContext)
-```
 
 权限边界（无论调用方是谁）：
 
@@ -221,28 +257,20 @@ await bridge.submitCandidate({
 | 5,000 | `bm25-v2` | 128.6 | 6.77 | 11.40 | 126.8 |
 
 - 首次查询包含建立语料索引的成本；热查询复用缓存。
-- `bm25-v2` 在带 `status`/`layer` 过滤时要重建索引，5,000 条约 127 ms，这是它相对默认引擎的主要代价。
 - 10,000 条规模只通过直接调用检索模块压测（超出单文件 5,000 条上限）：详见[检索评测报告](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md)。
-
-写入路径每次提交都要原子落盘（temp + fsync + rename），并做一次全库相似度比对用于去重与防复活；条目越接近上限，写入开销越高。
 
 ---
 
 ## 设计启发
 
-`dsh-hanlin` 最初是 [dsh-wangchao](https://github.com/MacilyDots/dsh-wangchao)（御书房）里的记忆中枢，后来拆成独立插件。它的核心取舍来自几条已被不同系统验证过的思路：
+`dsh-hanlin` 最初是 [dsh-wangchao](https://github.com/MacilyDots/dsh-wangchao)（御书房）里的记忆中枢，后来拆成独立插件：
 
-- **治理与分层**：M0–M4 五层档案与 `kind / verification / lifecycle / approval` 四维解耦，把"是什么、可不可信、处于什么阶段、谁批准过"分开记录。分层设想来自王朝项目的制度记忆设计；Tulving 的语义/情景/程序记忆三分法提供认识论背景，Agent 的评审意见促成正交拆分，最终改写成面向问责的治理模型。
+- **治理与分层**：M0–M4 五层档案与 `kind / verification / lifecycle / approval` 四维解耦，把"是什么、可不可信、处于什么阶段、谁批准过"分开记录。
 - **人掌终审**：模型写入统一进入候选，`locked` 条目由内核拒绝自动修改。思路来自 [dsh-mnemon-source-runtime](https://github.com/MacilyDots/dsh-mnemon-source-runtime) 的 pinned 保护与 Claude Code 的程序化安全边界。
-- **证据锚点**：M0 只存 `sessionId + seq` 引用，不复制会话正文；参考 Google ADK 的 `SessionService / session.state / MemoryService` 三层边界，以及 [dsh-session-inherit](https://github.com/MacilyDots/dsh-session-inherit) 的交接单实践。
-- **双时态**：业务时间（`validAt / invalidAt`）与系统时间（`createdAt / expiredAt`）双轴加 `supersedes` 替代链，取自 Zep/Graphiti；实现只保留四个字段与单文件 JSON。
-- **按需检索**：默认零热注入、零后台模型费用，模型在需要历史决策或踩坑经验时主动检索；来自 Claude Code 的 Just-In-Time 上下文实践与长上下文退化/前缀缓存的成本约束。
-- **本地可审计真源**：单文件 `memory.json` + 纯 JS 分词与可重建索引，来自本地优先 Agent 社区的回摆，以及 SQLite FTS5 对短中文词召回的实测限制。
-- **写入安全**：跨进程唯一写者、单调递增 Epoch Fencing、COW 原子写与残留临时文件故障关闭，借鉴分布式 fencing token 思想并适配 Windows Junction；这套做法也用于王朝的状态目录写入。
-- **确定性整理**：`memory-jobs` 只做队列与检查点，不调用模型改写记忆；异步整理与实时对话解耦的思路来自 Letta/MemGPT 的 sleep-time compute。
-- **检索与防复活**：BM25 变体（CJK bigram、词项加权、长度归一化、覆盖率门槛）与近期拒绝防重提，来自 [DS-Bot](https://github.com/Fei-Craft/DS-Bot) 的 `memory-search` / `memory-tidy`；本项目增加路径、命令、错误码精确加权，并把防复活拆成幂等、拒绝、替代与新证据恢复四类，保留可解释回退。
-
-这些原语被收敛进一个零外部依赖、零静默费用、人类掌权的轻量内核。
+- **证据锚点与双时态**：M0 只存 `sessionId + seq` 引用；业务时间（`validAt / invalidAt`）与系统时间（`createdAt / expiredAt`）双轴加 `supersedes` 替代链，实现收敛在单文件 JSON 内。
+- **按需检索与缓存安全自动记忆**：默认零热注入、零后台模型费用；开启 AMC 后通过追加快照与稳定前缀保护，在自动化与 KV Cache 命中率之间取得平衡。
+- **写入安全与确定性整理**：跨进程唯一写者、单调递增 Epoch Fencing、COW 原子写与 `memory-jobs` 确定性队列。
+- **检索与防复活**：BM25 变体（CJK bigram、词项加权、长度归一化、覆盖率门槛）与近期拒绝防重提，来自 [DS-Bot](https://github.com/Fei-Craft/DS-Bot) 的思路并增加路径/命令/错误码精确加权。
 
 ---
 

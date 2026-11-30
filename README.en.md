@@ -1,181 +1,242 @@
-# dsh-hanlin · Hanlin memory
+# dsh-hanlin · Hanlin
 
 English | [中文](https://github.com/MacilyDots/dsh-hanlin/blob/main/README.md)
 
 ![Hanlin workbench](https://raw.githubusercontent.com/MacilyDots/dsh-hanlin/main/assets/hanlin-showcase-main.png)
 
-An independent, human-governed memory plugin for **DeepSeek Harness (DSH)**. AI writes candidates; the user approves; retrieval is on demand; nothing runs in the background.
+*The showcase image is a redacted demo interface rendered from real CSS, not a runtime screenshot.*
 
-## What's new in 0.2.0
+An external memory and verified-experience plugin for **DeepSeek Harness (DSH)**: **the human holds the final say, retrieval is on demand, automatic memory (AMC) and verification-gated experience (VPE) are opt-in, zero third-party dependencies, zero background billable model calls.**
 
-- **Bridge v1 for external hosts.** Integrators import `dsh-hanlin/bridge` to talk to the same memory core. See the [bridge contract](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md).
-- **Retrieval engine switch.** `lexical-v1` (the 0.1.1 algorithm) stays the default; set `searchEngine: bm25-v2` to enable the new engine, which adds Chinese bigrams, term weighting, document-length normalization, and exact-match boosts for paths, commands, error codes, and identifiers. Authority state only nudges ordering, capped at 1.10×.
-- **Read-only checkup, deduplication, and revival guards.** `hanlin_memory_checkup` reports duplicate groups, entries whose business validity ended, candidate backlog, potential conflicts, and counts — read-only, no model calls. Resubmitting content identical to an active entry now returns the existing entry instead of creating a duplicate candidate. Resubmitting recently rejected content returns `RECENTLY_REJECTED`; resubmitting superseded or refuted content returns `REVIVAL_BLOCKED`. Only an explicit user `restore` can create a new candidate, and that candidate still needs review. `verify` no longer revives archived or superseded rows.
+---
 
-On the frozen 17-question set, `lexical-v1` scores R@5 1.000 / MRR 0.924 and `bm25-v2` scores R@5 0.957 / MRR 0.935. On synthetic corpora of 100, 1,000, and 10,000 entries both reach R@5 0.964; at 10,000 entries `bm25-v2` reaches MRR 0.893 (versus 0.857), p95 warm latency 10.3 ms (versus 20.5 ms), and 82 false positives (versus 100). Dependencies and background model calls remain zero. See the [retrieval report](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md).
+## Why Hanlin?
 
-## When to use it (and when not to)
+Long-running AI-assisted development and research hits four recurring problems with memory plugins:
 
-**Good fit:**
+1. **The AI overwrites important rules on its own.** Automatic memory channels tend to treat a model's passing guess as a long-term fact, sometimes replacing constraints the user already locked.
+2. **Hot memory crammed in every turn burns tokens and destroys the cache.** Regardless of whether the current exchange needs background, a large block of memory is pushed into the system prompt every turn — wasting context budget and breaking Prompt KV Cache prefix hits.
+3. **Silent background model calls.** Idle review, per-turn extraction, or background compaction quietly generate ongoing model cost.
+4. **Heavy infrastructure.** A personal workflow does not need a separate vector database, an embedding service, or a complicated cloud sync backend.
 
-- Long-running codebases, research projects, or technical specs where project facts (M2), architecture decisions (M3), and hard rules (M4) must persist accurately across sessions.
-- Workflows sensitive to API costs and Prompt KV Cache hit rates that need zero background LLM calls and on-demand retrieval.
-- Users who want every long-term memory entry to be auditable, human-approved, versioned (`v1 → v2`), and queryable as of past timestamps.
-- Personal setups that prefer a single local JSON file without running vector databases or background daemons.
+**Hanlin (`dsh-hanlin`)** is a pure-ESM core with zero third-party dependencies: retrieval on demand, zero background model calls. It also ships an optional **automatic memory cycle (AMC)** and **procedural experience learning (VPE)**, both switched on only by the user.
 
-**Not a fit:**
+---
 
-- Set-and-forget workflows expecting fully silent auto-capture and per-turn automatic memory injection.
-- Large-scale unstructured semantic search or real-time multi-user collaborative knowledge bases.
+## What's new in v0.3.0
 
-## Layers and types
+### 1. Automatic memory cycle (AMC, off by default)
+- **Cache-safe incremental snapshot injection.** Registers dynamic context through the official `ctx.systemPrompt.context`. A `<system-reminder>` snapshot is appended only when the hit set, permissions, or revisions change — the stable prefix of the system prompt is never rewritten, so KV Cache hit rate is preserved.
+- **Exact first-turn capture with anti-pollution.** Listens to `agent/inbox/claimed` / `agent/inbox/inserted` / `agent/inbox/discarded` to capture the real user question *before* the system prompt is assembled, stripping host-injected blocks (`<system-reminder>`, runtime context, `time-context`, skill catalog). Short chit-chat is blocked from triggering recall unless it carries a high-distinctiveness identifier.
+- **Tiered token budgets and conflict control.** Default snapshot budget: P0 stable memory `512` / P1 task recall `1,000` / total `1,512` / per-session cumulative `4,096` tokens. A single oversized entry is skipped rather than starving the rest. Same-layer, same-kind, same-project, same-title conflicting facts inject only the newest one, flagged `[conflict unresolved ×N]`.
+- **Credential leak filtering.** Both automatic injection and retrieval skip high-confidence credential/private-key text, including full-width `：` / `＝` spellings.
+- **Optional deterministic event capture and candidate induction (off by default).** With `amc.capture` enabled, tool and turn events are recorded as `amc-event-v1`. With `amc.induction` enabled, candidates (`M1 / Draft / Unverified`) are produced only for **cross-session repeated success patterns** or **merged explicit failure events**. `hanlin_*` self-referential operations, empty tool names, and unknown outcomes are ignored; nothing is ever auto-promoted.
+
+### 2. Verification-gated procedural experience (VPE, off by default)
+- **Separate storage, one-way weak reference.** Experience lives in its own `experience.json`, bound to a `memory.json` entry through `entryId + revision + contentHash`. `memory.json` keeps zero extension fields and stays fully bidirectional-compatible with `v0.2.0`; there is no cross-file strong transaction.
+- **Strict trial state machine with objective receipts.** Tracks `retrieved → trial_applied → outcome_recorded → verified | invalid` plus three receipt grades: `G3-O` (objective), `G3-M` (human-confirmed), `G3-A` (agent self-report). Automatic injection requires a trial record in `state='verified'`, and strictly separates "retrieved" ≠ "adopted" ≠ "task succeeded".
+- **Consistency snapshots and recovery.** Supports `hanlin-snapshot-manifest-v1` hash verification together with pre-write backup recovery, distinguishing write-lock exclusion from content-integrity checks.
+
+### 3. Online governance and performance
+- **Restart-free emergency switch and read-only diagnostics.** New `POST /api/dsh-hanlin/pause` and `/resume` immediately stop/resume automatic capture and injection without affecting review or correction. New `GET /api/dsh-hanlin/amc-status` and `/vpe-status`; `/list?q=<mem-id>` looks up an exact ID and returns `rev`.
+- **Batch review and task-state entry.** New `POST /api/dsh-hanlin/batch` confirms/rejects/archives pending candidates in bulk. `/entry` and `hanlin_memory_submit` accept `asTask: true` to write an `M1` task milestone that can continue across sessions (user confirmation still required).
+- **O(1) status endpoint.** `/status` no longer runs a whole-library O(n²) conflict scan; on-demand checkups go through `/checkup`, which scans by group with a cap to avoid OOM on large libraries.
+- **Offline CLI extension.** `tools/manage.mjs` gains `help`, `reject`, `restore`, `checkup`, and `vpe` subcommands.
+
+---
+
+## Carried over from v0.2.0
+
+- **Dynasty Bridge v1.** External integrators can attach through the controlled `dsh-hanlin/bridge` interface. See the [bridge contract](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md).
+- **Dual retrieval engines.** `lexical-v1` remains the zero-regression default; set `searchEngine: bm25-v2` for Chinese bigrams, term weighting, document-length normalization, and exact-anchor boosts for identifiers/paths/error codes. See the [retrieval evaluation report](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md).
+- **Read-only checkup and anti-revival.** `hanlin_memory_checkup` inspects duplicates, expiry, backlog, and conflicts without writing. Anti-revival distinguishes idempotent writes, recent rejections (`RECENTLY_REJECTED`), superseded/refuted blocks (`REVIVAL_BLOCKED`), and explicit restore.
+
+---
+
+## Where it fits
+
+### Good fit
+- Long-running code bases, research projects, or technical designs that need project facts (M2), architectural resolutions (M3), and hard constraints (M4) carried across sessions.
+- Teams or individuals who want to switch freely between **zero automatic injection by default** and an **optional cache-safe automatic memory cycle (AMC)**, while keeping zero background billable model calls.
+- Anyone who wants every item entering long-term memory or the experience store to be auditable, human-gated, versionable (`v1 → v2`), and bitemporally queryable.
+- Personal workflows that prefer a single local JSON file over a vector database or a background service.
+
+### Poor fit
+- Scenarios requiring physical erasure of memory already injected into conversation history, or retraction from the model provider side (see "Security boundaries and known limitations").
+- Knowledge bases needing massive unstructured semantic search or real-time multi-user collaboration.
+
+---
+
+## Core design: five layers × four natures
+
+Hanlin keeps **layer (purpose)** and **kind (nature)** strictly separate to avoid semantic overlap:
 
 | Layer | Name | Purpose |
 |---|---|---|
-| M0 | Source | evidence references and anchors, not conversation bodies |
-| M1 | Notes | session notes and current-task progress |
-| M2 | Record | project facts, root causes, environment constraints |
-| M3 | Resolution | architecture decisions and change conclusions |
-| M4 | Statute | long-lived rules; may be global after user approval |
+| **M0** | Source | References and anchors to raw evidence (by convention, session transcripts are not copied) |
+| **M1** | Notes | Short-term session memos, confirmed project task progress |
+| **M2** | Record | Project facts, technical root causes, environment constraints |
+| **M3** | Resolution | Architectural rulings, option selection, change conclusions |
+| **M4** | Statute | Long-term personal policy and institutional constraints (may be global) |
 
-Content types are `Fact`, `Decision`, `Claim`, and `Hypothesis`. M4 is always `Rule` and the UI shows only `M4 Statute`, without a duplicate type badge.
-
-## What it does
-
-- Every model submission is a `candidate`; only a trusted user confirmation makes it `active`.
-- Locked entries cannot be overwritten, archived, or unlocked by the model.
-- On-demand `hanlin_memory_search`; no per-turn hot-memory injection and no background LLM calls.
-- Bitemporal records (`validAt` / `invalidAt`, `createdAt` / `expiredAt` / `archivedAt`) and versioned `supersede`.
-- One human-readable `memory.json`, a cross-process writer lock, COW atomic writes, and epoch fencing.
-- Optional management tab in DSH: candidate editing, batch confirmation, reject, restore proposal, lock, archive, revision.
-
-## Tools and management API
-
-Model-facing tools:
-
-| Tool | Purpose |
+| Kind | Nature |
 |---|---|
-| `hanlin_memory_search` | On-demand retrieval scoped by the host's trusted session and working directory. |
-| `hanlin_memory_submit` | Submit one candidate (1–3 dense sentences with hard anchors). |
-| `hanlin_memory_checkup` | Read-only health report: duplicates, expired validity, candidate backlog, conflicts, counts. |
+| **Fact** | An observed objective situation or root cause |
+| **Decision** | A trade-off made and settled |
+| **Claim** | A statement pending verification, or process narration |
+| **Hypothesis** | An inference or conjecture still to be tested |
 
-When `uiEnabled: true`, the plugin also registers these routes:
+> **Note**: `M4 Statute` is always a Rule. The UI shows only "M4 Statute" and does not repeat the kind label.
 
-| Route | Purpose |
-|---|---|
-| `GET /api/dsh-hanlin/checkup` | Read-only checkup report. |
-| `POST /api/dsh-hanlin/reject` | Reject a candidate; requires `confirm`. |
-| `POST /api/dsh-hanlin/restore` | Propose a restore as a new candidate; requires `confirm`. The new candidate still needs review. |
+---
 
-## Bridge v1 for external hosts
+## Core capabilities
 
-Hanlin has two modes that share one core and one authoritative dataset:
+![Pending review and batch confirmation](https://raw.githubusercontent.com/MacilyDots/dsh-hanlin/main/assets/hanlin-showcase-review.png)
 
-| Mode | Caller | Needs a Wangchao runtime |
+### 1. Separated authority: the AI drafts, the human decides
+- Records created by `hanlin_memory_submit` or by automatic induction are always **`candidate`** until the user confirms them; only then do they enter retrieval and automatic injection.
+- A purely local deterministic rule, `suggestClassification`, suggests layer (M1–M4) and kind on import, creation, or submission with **zero extra model calls**.
+- A memory becomes **`active`** only after confirmation through the user's trusted context (`verify`).
+- **`locked`** entries are protected by a kernel-level gate: the AI can never modify, overwrite, archive, or unlock them.
+
+### 2. Retrieval isolation and prompt-injection defense
+- **Strict scope isolation.** Only "active memories in the current project" plus "user-confirmed global `M4 Statute` entries" are returned.
+- **Prompt-injection defense.** Instruction-like text found in stored memory is wrapped with a `[DATA]` prefix and never promoted to a system instruction.
+
+### 3. Bitemporal history and versioned traceability
+- Records both **business validity time** (`validAt` / `invalidAt`) and **system cognition time** (`createdAt` / `expiredAt` / `archivedAt`), enabling point-in-time (`as-of`) queries.
+- Correcting an active decision goes through versioned `supersede`: the previous version and the change reason are retained (`v1 → v2`), so a superseded wrong plan cannot silently revive. Archiving never physically deletes.
+
+### 4. Single JSON file with a cross-process single writer
+- **Purely local storage.** `memory.json` (capped at 5,000 memories / 1,000 audit records) and an optional separate `experience.json` — human-readable, easy to back up and diff.
+- **Cross-process transactional safety.** A cross-process file lock keyed on `canonicalDir` (with Windows Junction normalization), append-only monotonic Epoch Fencing, copy-on-write atomic persistence (`tmp + fsync + rename`), and fail-closed handling of leftover `.tmp` files.
+
+### 5. Native "Hanlin" workbench in the desktop app
+- Mounted as a parallel tab in the DSH session top bar (`conversation.view`, alongside Conversation / Trace / Mounted files / Stats), so it does not crowd the input area.
+- Responsive multi-column card grid, filters by keyword/ID/layer/status, inline editing of pending cards, select-all with batch confirm/reject/archive, inline creation, versioned correction, and a runtime emergency pause.
+
+---
+
+## Install and conservative defaults
+
+Install from npm inside the target DSH profile: `npm install dsh-hanlin`. Alternatively, unpack or link the release package into the profile's `node_modules\dsh-hanlin`. Then add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
+
+### Default state on a fresh install (conservative policy)
+
+| Capability | Default | Notes |
 |---|---|---|
-| **Standalone** (default, `memoryMode: builtin`) | DSH model tools, the Hanlin tab, the offline CLI | No |
-| **Bridge v1** (`dsh-hanlin/bridge`) | An external host (for example a chief-of-staff or censorate plugin) constructing an in-process adapter | No, but the caller must supply its own trusted authentication callback |
+| Core memory management (storage / retrieval / UI / CLI) | **ON** | Usable out of the box |
+| AMC automatic injection (`amc.enabled`) | **OFF** | Must be enabled explicitly |
+| AMC automatic event capture (`amc.capture.enabled`) | **OFF** | Must be enabled explicitly |
+| AMC automatic candidate induction (`amc.induction.enabled`) | **OFF** | Must be enabled explicitly |
+| VPE procedural experience (`vpe.enabled`) | **OFF** | Must be enabled explicitly |
+| Debug diagnostics (`amc.debug`) | **OFF** | Enabled explicitly only when debugging |
+| Independent background billable model calls | **OFF** | Core, AMC, and VPE all make zero background model calls |
 
-The bridge is a controlled interface over the core, not a second write path: the default `search` is the same retrieval the model tools use, and the default `submit` is the same `store.add`.
-
-```js
-import { openMemoryStore, userGate } from 'dsh-hanlin'
-import { createBridge } from 'dsh-hanlin/bridge'
-
-const store = openMemoryStore({ file: dataDir + '/memory.json', gate: userGate({ confirmed: true }) })
-
-const bridge = createBridge({
-  store,
-  // The only source of trust: the host authenticates the caller and returns a grant.
-  resolveTrustedContext: async ({ hostContext }) => authenticateHost(hostContext),
-})
-
-bridge.getCapabilities()   // version, capabilities, limits, error codes, compatibility (static, no grant needed)
-await bridge.search({ contractVersion: 1, query: { q: 'writer lock', limit: 10 } }, hostContext)
-await bridge.submitCandidate({
-  contractVersion: 1,
-  entry: { layer: 'M2', kind: 'Fact', content: 'candidate body' },
-}, hostContext)
-```
-
-Permission rules apply to every caller:
-
-- The grant must declare `allowedCapabilities` explicitly; nothing is granted by default, and being in the same process is not authentication.
-- Submissions always go `modelGate → candidate`. The bridge exposes no `verify`, `setLock`, `supersede`, `archive`, or `restore`, and there is no `autoVerify` or `skipReview` switch.
-- Term, session, and writer epochs come from the grant and are re-checked before and after each write; a term rollover or revocation is refused.
-- Only contract version 1 is supported; unknown versions return `VERSION_MISMATCH` rather than degrading silently.
-
-## Install
-
-```powershell
-npm install dsh-hanlin
-```
-
-Add `dsh-hanlin` to `dsh.profile.bundles`, then configure the profile:
+> Upgrading preserves existing configuration; user-set parameters are never forcibly reset.
 
 ```yaml
 - insert:
     - id: dsh-hanlin
       name: dsh-hanlin
       config:
-        dataDir: ''   # empty = <profile>/hanlin-data
+        dataDir: ''   # empty = the current profile's profileContext.dir/hanlin-data (falls back to DSH_PROFILE_DIR)
         projectRoots: []
         uiEnabled: true
         memoryMode: builtin
-        searchEngine: lexical-v1   # or bm25-v2
+        searchEngine: lexical-v1
+        amc:
+          enabled: false
+          capture:
+            enabled: false
+          induction:
+            enabled: false
+          debug: false
+        vpe:
+          enabled: false
 ```
 
-`dataDir` is optional. When empty, the plugin uses profileContext.dir/hanlin-data (fallback: DSH_PROFILE_DIR); it never falls back to `cwd`, a production memory directory, or another profile. An explicit existing directory keeps its `memory.json`; upgrades do not migrate data silently.
+When `dataDir` is empty, storage is isolated per profile; it never falls back to `cwd`, a production memory directory, or another profile. An explicitly configured existing directory keeps using its existing `memory.json`; upgrades never silently migrate data.
 
-`uiEnabled: false` removes the management API and shows a disabled notice in the tab. Core tools keep working.
+| Option | Required | Description |
+|---|---|---|
+| `dataDir` | No | Absolute path to the directory holding the authoritative `memory.json` and lock files. Empty uses the current profile's `hanlin-data`. Explicit configuration wins. |
+| `projectRoots` | No | Explicit project root → `projectId` mapping, matched by longest prefix. Unregistered directories are isolated as `cwd:<normalized path>`; a Git root never silently widens scope. |
+| `uiEnabled` | No | Default `true`. Explicit `false` skips the admin API; the client tab shows a disabled notice while core memory tools remain available. |
+| `memoryMode` | No | `builtin` (standalone, default) or `hanlin-service` (accessed by an external integrator through the service interface). |
+| `searchEngine` | No | `lexical-v1` (default, zero-regression original algorithm) or `bm25-v2` (Chinese bigrams, term weighting, exact-anchor boosts). |
+| `amc` | No | Automatic memory cycle. Sub-options `enabled` / `capture.enabled` / `induction.enabled` / `debug` all default to `false`. |
+| `vpe` | No | Procedural experience. `enabled` defaults to `false`; when enabled, a separate `experience.json` is read and written in the same data directory. |
 
-## CLI
+---
 
-Use the **Hanlin** tab while DSH is running. The offline CLI requires an explicit `--data-dir` and does not fall back to `cwd`:
+## Security boundaries and known limitations
 
-```powershell
-node tools/manage.mjs status --data-dir <data-dir>
-node tools/manage.mjs list --data-dir <data-dir> --all --limit 100
-node tools/manage.mjs verify --data-dir <data-dir> --id <id> --confirm
+1. **Retracting historical context is limited.** Because the host conversation history is append-only, when permissions are revoked, a memory is archived, or `/pause` disables automatic injection mid-session, Hanlin **immediately stops further injection** and declares the old snapshot invalid — but it **cannot physically remove the old text from already-sent history, nor retract data already transmitted to the model provider** (`providerRetraction: NOT_POSSIBLE`). If revocation must be strict, **start a clean session** or pause the affected session.
+2. **Capabilities without end-to-end empirical confirmation** (no support commitment):
+   - End-to-end request-level snapshot reconstruction after a host-triggered `/compact` has not been fully validated on a real installation;
+   - Continuity across different models/providers has not been empirically compared;
+   - Derived memories do not hold upstream source pointers, so correcting a source memory does not automatically invalidate entries derived from it;
+   - The file lock has no cross-machine heartbeat or TTL; a stale lock from another hostname must be cleared after manual confirmation.
+3. **Credentials and high-sensitivity data.** Do not write real secrets, passwords, or personal high-sensitivity credentials into the memory store or into non-redacted directories.
+
+---
+
+## Model tools and offline admin CLI
+
+### Tools available to the model
+- `hanlin_memory_search` — derives project scope from the host's trusted `sessionId` and `cwd`, retrieves currently active memory on demand (ignores a model-supplied `sessionId` / `cwd` / `projectId`).
+- `hanlin_memory_submit` — submits a candidate memory in a 1–3 sentence high-density format (keeping paths, commands, parameters, and error codes as hard anchors); accepts `layer`, `kind`, and `asTask`.
+- `hanlin_memory_checkup` — read-only inspection of duplicates, expired-but-active entries, candidate backlog, potential conflicts, and statistics; writes nothing and calls no model.
+
+### Admin API (available when `uiEnabled: true`)
+
+| Route | Purpose |
+|---|---|
+| `GET /api/dsh-hanlin/status` / `checkup` / `amc-status` / `vpe-status` | Read-only view of library status, checkup results, and AMC/VPE runtime state. |
+| `GET /api/dsh-hanlin/list` | List and filter (supports `q=<mem-id>` exact lookup). |
+| `POST /api/dsh-hanlin/entry` / `verify` / `verify-batch` / `batch` | Confirm, batch process (`verify`/`reject`/`archive`), and explicitly create entries. |
+| `POST /api/dsh-hanlin/pause` / `resume` | Emergency pause/resume of automatic capture and injection. |
+
+### Offline admin CLI (during DSH downtime, import, or recovery)
+
+```bash
+# Help, status, and listing
+node tools/manage.mjs help
+node tools/manage.mjs status   --data-dir <dir>
+node tools/manage.mjs list     --data-dir <dir> [--status candidate] [--q keyword]
+
+# Confirm, reject, restore, lock, archive, and read-only checkup (writes require --confirm)
+node tools/manage.mjs verify   --data-dir <dir> --id <mem-id> --confirm
+node tools/manage.mjs reject   --data-dir <dir> --id <mem-id> --confirm --reason "why"
+node tools/manage.mjs restore  --data-dir <dir> --id <mem-id> --confirm
+node tools/manage.mjs checkup  --data-dir <dir>
+
+# Maintenance import (requires --maintenance --confirm and a matching HANLIN_MAINTENANCE_TOKEN)
+node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance --confirm
 ```
 
-If the CLI reports `LOCK_HELD`, DSH still owns the writer lock. Use the Hanlin tab, or quit DSH completely and retry.
+---
 
-## Performance
+## Dynasty Bridge and standalone mode
 
-Measured locally with the `eval/` scripts (Node v24.19.0, win32 x64, synthetic corpora, zero model calls). These are measurements on one machine with one corpus, **not a guarantee for every environment**.
+With `memoryMode: hanlin-service`, an external integrator accesses the same memory core through the `dsh-hanlin/bridge` contract instead of the built-in UI. See [HANLIN-BRIDGE-CONTRACT-v1.md](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md).
 
-`node eval/run-store-perf.mjs`, real `openMemoryStore` path (5,000 entries is the `MAX_ENTRIES` cap):
+---
 
-| Entries | Engine | First query ms | Warm p50 ms | Warm p95 ms | Filtered query ms |
-|---:|---|---:|---:|---:|---:|
-| 100 | `lexical-v1` | 9.9 | 0.16 | 0.48 | 0.7 |
-| 1,000 | `lexical-v1` | 41.6 | 1.58 | 2.68 | 0.8 |
-| 5,000 | `lexical-v1` | 140.1 | 5.51 | 7.84 | 3.5 |
-| 100 | `bm25-v2` | 7.1 | 0.43 | 1.00 | 7.3 |
-| 1,000 | `bm25-v2` | 48.4 | 1.56 | 7.62 | 40.8 |
-| 5,000 | `bm25-v2` | 128.6 | 6.77 | 11.40 | 126.8 |
+## Performance and scale
 
-The first query includes building the corpus index; warm queries reuse it. `bm25-v2` rebuilds that index for filtered queries (about 127 ms at 5,000 entries), which is its main cost against the default engine. The 10,000-entry scale is measured by calling the retrieval module directly, beyond the 5,000-entry per-file cap; see the [retrieval report](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md).
+Measured on a single local installation: 5,000 memories load, index, and retrieve without a background service; retrieval latency stays in the low-millisecond range for typical project libraries. Detailed numbers are recorded in [eval/reports/retrieval-ab.md](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md).
 
-Every write is an atomic durable commit (temp + fsync + rename) plus one whole-store similarity pass used for deduplication and revival blocking, so writes get more expensive as the store approaches its cap.
+---
 
-## Design influences
+## Design inspirations
 
-`dsh-hanlin` started as the memory core inside [dsh-wangchao](https://github.com/MacilyDots/dsh-wangchao) (the "Imperial Study") and was later split into a standalone plugin. Its core decisions come from ideas that have been proven in other systems:
+Bitemporal modeling, append-only audit trails, and explicit human gates are long-standing ideas from database and knowledge-management practice. Hanlin adapts them to a single-file, locally-owned store that fits a personal DSH workflow.
 
-- **Governance and layering**: five layers (M0–M4) with four orthogonal dimensions (`kind / verification / lifecycle / approval`) that record what an entry is, whether it is trustworthy, what stage it is in, and who approved it. The layering originated in the Dynasty project's institutional-memory design; Tulving's episodic/semantic/procedural distinction provided the epistemological background, and an Agent review prompted the orthogonal split. The result is a governance model built around accountability.
-- **Human final approval**: every model write becomes a candidate, and `locked` entries are rejected by the kernel before any automatic change. The idea comes from the pinned-entry protection in [dsh-mnemon-source-runtime](https://github.com/MacilyDots/dsh-mnemon-source-runtime) and Claude Code's programmatic safety boundaries.
-- **Evidence anchors**: M0 stores only `sessionId + seq` references rather than copying conversation bodies, following the `SessionService / session.state / MemoryService` separation in Google ADK and the handoff practice in [dsh-session-inherit](https://github.com/MacilyDots/dsh-session-inherit).
-- **Bitemporality**: business time (`validAt / invalidAt`) and system time (`createdAt / expiredAt`) with a `supersedes` chain, taken from Zep/Graphiti. The implementation keeps four fields in a single JSON file and no graph database.
-- **On-demand retrieval**: no hot injection by default and no background model cost; the model calls the retrieval tool when it needs past decisions or known pitfalls. The idea comes from Claude Code's just-in-time context practice and from cost constraints around long-context degradation and prefix caching.
-- **Locally auditable source of truth**: a single `memory.json` plus pure-JS tokenization and a rebuildable index, reflecting the local-first shift away from opaque vector stores and the observed weakness of SQLite FTS5 trigram matching for short Chinese terms.
-- **Write safety**: a single cross-process writer, monotonically increasing epoch fencing, copy-on-write atomic commits, and fail-closed behaviour on leftover temporary files, adapted from distributed fencing-token practice and handling for Windows junctions. The same approach is used for the Dynasty project's state directory writes.
-- **Deterministic housekeeping**: `memory-jobs` only maintains a queue and checkpoints; it never calls a model to rewrite memory. Decoupling asynchronous housekeeping from live conversation follows the sleep-time compute idea in Letta/MemGPT.
-- **Retrieval and anti-revival**: the BM25 variant (CJK bigrams, term weighting, document-length normalization, coverage thresholds) and the recent-rejection guard come from [DS-Bot](https://github.com/Fei-Craft/DS-Bot)'s `memory-search` / `memory-tidy`. This project adds exact boosts for paths, commands and error codes, and splits revival blocking into idempotence, rejection, supersession and new-evidence recovery, with an explainable fallback.
-
-These primitives are converged into a lightweight core with no external dependencies, no silent model cost, and final authority held by the human.
+---
 
 ## License
 
-[MIT](LICENSE)
+MIT

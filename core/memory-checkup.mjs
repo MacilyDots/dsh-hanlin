@@ -46,7 +46,7 @@ export function checkMemory(store, { now = Date.now(), isAllowed = () => false }
     }
 
     if (!isOpen(entry)) continue
-    // Duplicates match add(): same scope. Conflicts match isConflict(): scope is not compared.
+    // Duplicates match add: same scope. Conflicts match isConflict: scope is not compared.
     const dedupeKey = dedupeKeyOf(entry)
     const duplicateKey = JSON.stringify([entry.scope ?? 'project', dedupeKey])
     if (!duplicateGroups.has(duplicateKey)) duplicateGroups.set(duplicateKey, [])
@@ -78,6 +78,18 @@ function scanConflicts(topics) {
   const potentialConflicts = []
   let totalPairs = 0
   for (const rows of topics.values()) totalPairs += rows.length * (rows.length - 1) / 2
+  // 原来直接调 isConflict，而 isConflict 用含中文单字的 tokenize，
+  // 同项目中文条目共享 2 个汉字就判冲突。实机 50 条库报出 totalPairs=50 / matchedPairs=50，
+  // 即"每一对都是冲突"，这个体检信号等于没有信息量。
+  // 改为与 AMC 注入一致的"同题冲突"口径：同层同类型同项目且标题相同、正文不同。
+  // isConflict 仍保留在 add 的写入防线里，那里是"拦住可疑写入"，宽一点可以接受；
+  // 体检是"给用户看的清单"，必须准。
+  const sameTopic = (a, b) => a && b
+    && a.layer === b.layer
+    && (a.kind ?? a.type) === (b.kind ?? b.type)
+    && (a.projectId ?? '') === (b.projectId ?? '')
+    && String(a.title ?? '').trim() === String(b.title ?? '').trim()
+    && String(a.content ?? '').trim() !== String(b.content ?? '').trim()
 
   let checkedPairs = 0
   let matchedPairs = 0
@@ -89,7 +101,7 @@ function scanConflicts(topics) {
         const a = rows[i]
         const b = rows[j]
         checkedPairs += 1
-        if (a.dedupeKey === b.dedupeKey || !isConflict(a.entry, b.entry)) continue
+        if (a.dedupeKey === b.dedupeKey || !sameTopic(a.entry, b.entry)) continue
         matchedPairs += 1
         if (potentialConflicts.length < MAX_CONFLICT_RESULTS) potentialConflicts.push({ a: a.entry.id, b: b.entry.id })
       }

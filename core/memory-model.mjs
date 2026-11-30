@@ -89,7 +89,9 @@ export function normalizeEntry(input, now = Date.now()) {
     logicalId: str(input.logicalId) ?? null,
     layer, kind: kindRaw, type: kindRaw,
     scope,
-    projectId, sessionId: str(input.sessionId), taskId: str(input.taskId),
+    projectId, sessionId: str(input.sessionId),
+    // D3：允许从 source.taskId 派生任务关联，供 source.kind='task' 的任务状态回溯。
+    taskId: str(input.taskId) ?? (source.kind === 'task' ? str(source.taskId) : null),
     title, content: content.slice(0, MAX_CONTENT_CHARS), source, actor,
     lifecycle, verification, approval, status: statusOfLifecycle(lifecycle), verified: legacyOfVerification(verification),
     version: Number.isSafeInteger(input.version) && input.version > 0 ? input.version : 1,
@@ -289,6 +291,13 @@ export function searchEntriesLegacy(entries, query = {}) {
   const limit = Math.min(100, Math.max(1, Number(query.limit) || 50))
   const q = str(query.q)
   const tokens = q ? tokenize(q) : []
+  // 原门槛只数"命中 token 数 ≥ min(2, tokens.length)"，
+  // 中文长查询靠单字（的/是/理/制）就能凑够 2 个，导致完全无关的条目被召回。
+  // 改为区分度门槛：必须有中文 bigram / 长度≥3 的 ASCII 词命中，
+  // 或命中查询里的标识符字面量；否则要求覆盖率 ≥ minCoverage（默认 0.2）。
+  const strong = new Set(tokens.filter((t) => (/[\u4e00-\u9fff]/.test(t) ? [...t].length >= 2 : t.length >= 3)))
+  const literals = q ? (q.match(/[A-Za-z][A-Za-z0-9_.\-:/\\]{2,}/g) ?? []).map((s) => s.toLowerCase()) : []
+  const minCoverage = Number.isFinite(query.minCoverage) ? query.minCoverage : 0.2
   const scored = []
   for (const e of entries) {
     if (query.projectId && e.projectId !== query.projectId) continue
@@ -300,16 +309,29 @@ export function searchEntriesLegacy(entries, query = {}) {
     if (Number.isFinite(query.from) && e.updatedAt < query.from) continue
     if (Number.isFinite(query.to) && e.updatedAt > query.to) continue
     let score = 0
+    let coverage = 1
+    let exactMatch = false
     if (tokens.length > 0) {
       const text = `${e.title ?? ''} ${e.content ?? ''}`.toLowerCase()
-      for (const t of tokens) if (text.includes(t)) score += 1
-      if (score < Math.min(2, tokens.length)) continue
+      let matched = 0
+      let strongMatched = 0
+      for (const t of tokens) {
+        if (!text.includes(t)) continue
+        matched += 1
+        if (strong.has(t)) strongMatched += 1
+      }
+      for (const lit of literals) { if (text.includes(lit)) { exactMatch = true; break } }
+      coverage = matched / tokens.length
+      if (!exactMatch && strongMatched === 0 && coverage < minCoverage) continue
+      score = matched
     } else score = 1
     if (e.status === 'active') score += 2
     if (e.verified === 'verified') score += 2
     if (e.locked) score += 1
-    scored.push({ entry: e, score })
+    scored.push({ entry: e, score, coverage: Number(coverage.toFixed(3)), exactMatch })
   }
   scored.sort((a, b) => (b.score - a.score) || (b.entry.updatedAt - a.entry.updatedAt))
-  return scored.slice(0, limit).map((x) => ({ ...x.entry, score: x.score }))
+  return scored.slice(0, limit).map((x) => ({
+    ...x.entry, score: x.score, coverage: x.coverage, exactMatch: x.exactMatch, engine: 'lexical-v1',
+  }))
 }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-hanlin",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
   "description": "Independent, human-governed memory plugin for DeepSeek Harness (DSH).",
@@ -45,7 +45,8 @@
     "LICENSE",
     "assets/*",
     "icon.svg",
-    "README.en.md"
+    "README.en.md",
+    "CHANGELOG.md"
   ],
   "dsh": {
     "bundle": {
@@ -60,3 +61,6 @@
     }
   }
 }
+
+
+

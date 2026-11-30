@@ -42,6 +42,7 @@ export function openMemoryStore({
   // 与插件默认一致：旧算法为默认（零退化），bm25-v2 显式启用。
   searchEngine = 'lexical-v1',
   gate = createWriteGate({ actor: 'system', confirmed: false, source: 'unspecified' }),
+  maintenanceVerifier = null,
 } = {}) {
   if (typeof file !== 'string' || !file) throw new Error('记忆库缺文件路径')
   if (!gate || typeof gate.decide !== 'function') throw new Error('WriteGate 无效')
@@ -122,12 +123,35 @@ export function openMemoryStore({
     }
   }
 
-  function authorize(operation, payload, callGate) {
+  function authorize(operation, payload, callGate, opts = {}) {
     if (closed) return { ok: false, code: 'CLOSED', message: '记忆库已关闭' }
     if (halted) return { ok: false, code: 'HALTED', message: `记忆库已暂停：${halted}` }
+    const maintenanceOperation = MAINTENANCE_OPS.has(operation)
+    // Maintenance is a separate path: whitelisted operation + verifier ticket +
+    // maintenance callGate. A bare boolean or normal gate can never unlock it.
+    if (opts.maintenanceAuth) {
+      if (!maintenanceOperation) return { ok: false, code: 'OPERATION_DENIED' }
+      if (typeof maintenanceVerifier !== 'function') return { ok: false, code: 'MAINTENANCE_UNAVAILABLE' }
+      const verified = maintenanceVerifier(opts.maintenanceAuth, operation, payload)
+      if (!verified || verified.ok !== true) return verified ?? { ok: false, code: 'INVALID_MAINTENANCE' }
+      if (!callGate || typeof callGate.decide !== 'function') return { ok: false, code: 'MAINTENANCE_GATE_REQUIRED' }
+      const invoked = callGate.decide(operation, payload)
+      if (!invoked.ok) return invoked
+      if (invoked.maintenance !== true || invoked.actor !== 'user' || invoked.confirmed !== true) {
+        return { ok: false, code: 'INVALID_MAINTENANCE_GATE' }
+      }
+      try { lock.assert() } catch (e) {
+        halted = String(e?.message ?? e)
+        return { ok: false, code: e?.code ?? 'LOCK_LOST' }
+      }
+      return { ok: true, actor: 'user', confirmed: true, maintenance: true }
+    }
+    if (maintenanceOperation) return { ok: false, code: 'MAINTENANCE_REQUIRED' }
     // Instance gate is the ceiling; a call gate may only narrow authority.
-    const ceiling = gate.decide(operation, payload)
-    if (!ceiling.ok) return ceiling
+    // Maintenance must never propagate through the instance gate into ordinary ops.
+    const rawCeiling = gate.decide(operation, payload)
+    if (!rawCeiling.ok) return rawCeiling
+    const ceiling = { ...rawCeiling, maintenance: false }
     let effective = ceiling
     if (callGate) {
       if (typeof callGate.decide !== 'function') return { ok: false, code: 'INVALID_GATE' }
@@ -139,16 +163,13 @@ export function openMemoryStore({
       if (invoked.confirmed === true && ceiling.confirmed !== true) {
         return { ok: false, code: 'CONFIRMATION_REQUIRED' }
       }
-      if (invoked.maintenance === true && ceiling.maintenance !== true) {
-        return { ok: false, code: 'MAINTENANCE_REQUIRED' }
-      }
+      if (invoked.maintenance === true) return { ok: false, code: 'MAINTENANCE_REQUIRED' }
       effective = invoked
     }
     // SECURITY: store-level boundary. Policy already denies agents, but a custom gate
     // must not be able to turn an agent decision into user authority for approval ops.
     if (operation !== 'add' && effective.actor !== 'user') return { ok: false, code: 'ACTOR_DENIED' }
     if (effective.actor === 'user' && effective.confirmed !== true) return { ok: false, code: 'CONFIRMATION_REQUIRED' }
-    if (MAINTENANCE_OPS.has(operation) && effective.maintenance !== true) return { ok: false, code: 'MAINTENANCE_REQUIRED' }
     try { lock.assert() } catch (e) {
       halted = String(e?.message ?? e)
       return { ok: false, code: e?.code ?? 'LOCK_LOST' }
@@ -220,6 +241,17 @@ export function openMemoryStore({
   function add(input, opts = {}) {
     const decision = authorize('add', { entry: input }, opts.gate)
     if (!decision.ok) return decision
+    // 容量检查原本只在 commit 里，导致库满时每次写入
+    // 仍要跑完去重、相似度、冲突扫描（10000 条实测 475ms/次）才被拒。
+    // 这里前置判定：先保持"同正文幂等"语义，再直接返回 CAPACITY。
+    if (entries.length >= maxEntries) {
+      const wantContent = String(input?.content ?? '').trim()
+      const wantProject = input?.projectId ?? (opts.gate ?? gate)?.projectId ?? null
+      const existing = entries.find((x) => String(x.content ?? '').trim() === wantContent
+        && (x.projectId ?? null) === (wantProject ?? null))
+      if (existing) return { ok: true, duplicate: true, entry: existing, reason: 'CAPACITY_EXISTING' }
+      return { ok: false, code: 'CAPACITY', message: `记忆条目已达上限 ${maxEntries}` }
+    }
     const actor = decision.actor
     const trusted = opts.gate ?? gate
     // SECURITY: agents get a fixed field allowlist and a host-supplied source identity.
@@ -227,7 +259,10 @@ export function openMemoryStore({
       ? { ...input, projectId: input.projectId ?? trusted.projectId ?? null, sessionId: input.sessionId ?? trusted.sessionId ?? null, source: opts.trustedSource ?? input.source, actor }
       : {
         layer: input.layer, kind: input.kind, type: input.type, title: input.title, content: input.content,
-        projectId: trusted.projectId ?? null, sessionId: trusted.sessionId ?? null,
+        projectId: trusted.projectId ?? null,
+        // 显式 sessionId=null 表示项目级条目（task 状态），不能被 gate 的会话回填覆盖。
+        // 模型不能自行晋级，taskStateScope 仍要求 Verified + approvedBy=user。
+        sessionId: input.sessionId !== undefined ? input.sessionId : (trusted.sessionId ?? null),
         source: opts.trustedSource ?? { kind: 'manual' }, actor,
       }
     const e = normalizeEntry(trustedInput, now())
@@ -285,9 +320,12 @@ export function openMemoryStore({
       }
     }
 
-    if (actor !== 'user') {
+    // 候选去重此前只覆盖模型提交，用户通过 /entry 重复提交
+    // 同正文候选会每次落一行，污染审核队列。这里对用户提交放宽来源锚点要求：
+    // 同项目同层同类型同正文的 Pending 候选一律视为重复。
+    {
       const pending = same.find((x) => x.status === 'candidate' && x.approval !== 'Rejected' && sameScope(x)
-        && x.content.trim() === e.content.trim() && evidenceKey(x.source) === anchor)
+        && x.content.trim() === e.content.trim() && (actor === 'user' || evidenceKey(x.source) === anchor))
       if (pending) return { ok: true, duplicate: true, entry: pending, reason: 'EXACT_CANDIDATE' }
     }
     const sameTopic = entries.filter((x) => x.status === 'active' && x.layer === e.layer && x.type === e.type
@@ -445,7 +483,7 @@ export function openMemoryStore({
 
   /** Maintenance-only import. Locked records are preserved by id, logicalId and dedupe key. */
   function importSnapshot(snapshot, opts = {}) {
-    const decision = authorize(opts.restore === true ? 'restore' : 'import', { snapshot }, opts.gate)
+    const decision = authorize(opts.restore === true ? 'restore' : 'import', { snapshot }, opts.gate, opts)
     if (!decision.ok) return decision
     if (!snapshot || !Array.isArray(snapshot.entries)) return { ok: false, code: 'INVALID' }
     const incoming = snapshot.entries.map((e) => { validateEntry(e); return { ...e } })
@@ -486,7 +524,7 @@ export function openMemoryStore({
 
   /** Maintenance-only exact restore. Runs through the same lock/COW/epoch commit path. */
   function replaceSnapshot(snapshot, opts = {}) {
-    const decision = authorize('restore', { snapshot }, opts.gate)
+    const decision = authorize('restore', { snapshot }, opts.gate, opts)
     if (!decision.ok) return decision
     // RECOVERY: validate the complete snapshot before commit so a bad backup cannot
     // partially replace a healthy store. Maintenance authority is checked above.
@@ -510,17 +548,44 @@ export function openMemoryStore({
     return res.ok ? { ok: true, restored: next.length } : res
   }
 
+  // 原实现对全部条目做 O(n²) 配对，每对内部还要 tokenize 两条，
+  // 1000 条实测 3.27s、10000 条直接 OOM/超时；而 /status、/list、service.status 都会走这里。
+  // 改为先按 (layer|type|projectId) 分组（isConflict 本就要求这三项相同），再设配对硬上限。
+  const CONFLICT_MAX_PAIRS = 20000
   function conflicts() {
     const out = []
-    for (let i = 0; i < entries.length; i += 1) {
-      for (let j = i + 1; j < entries.length; j += 1) {
-        if (isConflict(entries[i], entries[j])) out.push({ a: entries[i].id, b: entries[j].id, key: dedupeKeyOf(entries[i]) })
-      }
+    const groups = new Map()
+    for (const e of entries) {
+      const k = `${e.layer ?? ''}|${e.type ?? ''}|${e.projectId ?? ''}`
+      let list = groups.get(k)
+      if (!list) { list = []; groups.set(k, list) }
+      list.push(e)
     }
+    let pairs = 0
+    let truncated = false
+    for (const list of groups.values()) {
+      if (list.length < 2) continue
+      for (let i = 0; i < list.length && !truncated; i += 1) {
+        for (let j = i + 1; j < list.length; j += 1) {
+          if (pairs >= CONFLICT_MAX_PAIRS) { truncated = true; break }
+          pairs += 1
+          if (isConflict(list[i], list[j])) {
+            out.push({ a: list[i].id, b: list[j].id, key: dedupeKeyOf(list[i]) })
+          }
+        }
+      }
+      if (truncated) break
+    }
+    out.scannedPairs = pairs
+    out.truncated = truncated
     return out
   }
 
   function snapshot() {
+    // 状态查询不做冲突扫描。
+    // conflicts 需要两两 tokenize，即使分组+上限，1000 条实测仍要 1.4 s、10000 条 2.7 s，
+    // 而 /status、/list、service.status 每次都会走到这里，属于纯浪费。
+    // 冲突分析改由 checkMemory（/checkup）按需做，那里本来就有 MAX_PAIR_CHECKS 上限。
     return {
       version: MEMORY_VERSION, file: target, epoch: lock.epoch,
       entries: entries.length, audit: audit.length,
@@ -532,7 +597,9 @@ export function openMemoryStore({
         invalid: entries.filter((e) => e.status === 'invalid').length,
         locked: entries.filter((e) => e.locked).length,
       },
-      conflicts: conflicts(), lastAuditAt: audit.length ? audit[audit.length - 1].at : null, halted,
+      conflicts: [], conflictTotal: null,
+      conflictScan: { skipped: true, reason: 'USE_CHECKUP' },
+      lastAuditAt: audit.length ? audit[audit.length - 1].at : null, halted,
     }
   }
 

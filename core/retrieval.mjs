@@ -101,8 +101,10 @@ export function buildSearchIndex(entries) {
 const idf = (df, n) => Math.log(1 + (n - df + 0.5) / (df + 0.5))
 
 const EXACT_PATTERNS = [
-  // 路径 / 文件名 / 扩展名
-  { re: /[\\/][^\s]{2,}|[a-z0-9_-]+\.(?:mjs|js|json|ts|yml|yaml|md|ps1|cmd)\b/i, boost: 6 },
+  // 路径 / 文件名 / 扩展名。原 `[\\/][^\s]{2,}` 会把
+  // 2026/03/12 这类斜杠日期当路径（boost=6），排序被日期格式主导。
+  // 现在要求盘符前缀、已知扩展名、或以 / 开头且含字母的 ASCII 路径片段。
+  { re: /[A-Za-z]:\\[^\s]{2,}|\.(?:mjs|js|json|ts|tsx|yml|yaml|md|ps1|cmd|sh|exe|dll|log|txt)\b|(?:^|\s)\/(?=[A-Za-z0-9_.\-]*[A-Za-z])[A-Za-z0-9_.\-]{2,}/i, boost: 6 },
   // 错误码 / 常量：HTTP_500、LOCK_HELD、EPERM
   { re: /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|\bE[A-Z]{3,}\b/, boost: 5 },
   // CLI 参数 / 命令片段
@@ -170,29 +172,38 @@ export function searchWithIndex(index, query = {}) {
       literalHits.set(docIdx, (literalHits.get(docIdx) ?? 0) + boost)
     }
   }
-  // 门槛只看相关度，与权威状态无关。默认沿用旧引擎口径：至少命中
-  // min(2, 查询词数) 个不同词项，避免中文长问句里单个高频词刷进候选。
-  const minMatched = Number.isSafeInteger(query.minMatched) && query.minMatched >= 1
-    ? query.minMatched
-    : Math.min(2, qCount)
+  // 门槛只看相关度，与权威状态无关。
+  // 原来的"至少命中 min(2, 查询词数) 个不同词项"会把
+  // ① 精确标识符（LOCK_HELD 只贡献 1 个词项）与 ② 中文长查询里只重合一个真词的情况
+  // 一起挡掉，造成关键记忆漏召回。改为区分度门槛：
+  // - strongMatched = 命中的中文 bigram / 长度≥3 的 ASCII 词数；
+  // - 无区分度命中时，只要求覆盖率 ≥ NO_STRONG_MIN_COVERAGE（默认 0.2），
+  // 单字堆出来的"凑数命中"在长查询里覆盖率天然很低，仍被挡住。
+  const strongTerms = new Set()
+  for (const t of qTerms.keys()) {
+    if (isCjk(t) ? [...t].length >= 2 : t.length >= 3) strongTerms.add(t)
+  }
+  const noStrongMinCoverage = Number.isFinite(query.noStrongMinCoverage) ? query.noStrongMinCoverage : 0.2
   const minCoverage = Number.isFinite(query.minQueryCoverage) ? query.minQueryCoverage : 0
   const scored = []
   for (const [docIdx, hit] of hits) {
     const coverage = hit.matched.size / qCount
     const boost = literalHits.get(docIdx) ?? 0
+    let strongMatched = 0
+    for (const t of hit.matched) if (strongTerms.has(t)) strongMatched += 1
     // 精确字面量（路径/错误码/标识符）命中可豁免词项门槛。
     if (boost === 0) {
-      if (hit.matched.size < minMatched) continue
+      if (strongMatched === 0 && coverage < noStrongMinCoverage) continue
       if (minCoverage > 0 && coverage < minCoverage) continue
     }
     const raw = hit.raw + boost
     if (raw <= 0) continue
-    scored.push({ docIdx, raw, coverage })
+    scored.push({ docIdx, raw, coverage, exact: boost > 0 })
   }
   const seenDocs = new Set(scored.map((s) => s.docIdx))
   for (const [docIdx, boost] of literalHits) {
     if (seenDocs.has(docIdx)) continue
-    scored.push({ docIdx, raw: boost, coverage: 1 })
+    scored.push({ docIdx, raw: boost, coverage: 1, exact: true })
   }
   if (!scored.length) return []
   scored.sort((a, b) => b.raw - a.raw)
@@ -217,6 +228,7 @@ export function searchWithIndex(index, query = {}) {
       score: Number(score.toFixed(6)),
       relevance: Number(s.raw.toFixed(6)),
       coverage: Number(s.coverage.toFixed(3)),
+      exactMatch: s.exact === true,
       engine: 'bm25-v2',
     })
   }

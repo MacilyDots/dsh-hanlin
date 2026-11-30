@@ -1,13 +1,25 @@
 // dsh-hanlin minimal plugin: independent storage, bounded retrieval tools, user-only admin service.
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import {
   openMemoryStore, userGate, modelGate, createProjectScope, currentView, searchEntries,
   searchEntriesLegacy, queryBitemporal, neutralizeInstructionLike, layerAllowsType,
   MEMORY_LAYERS, MEMORY_KINDS, checkMemory, SEARCH_ENGINES, createBridge, buildRuleSnapshot,
+  createWriteGate, isSensitiveText, revisionOf,
 } from './core/index.mjs'
+import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
+import { createEventCollector } from './core/amc-events.mjs'
+import { induceCandidates } from './core/amc-induction.mjs'
+import {
+  openExperienceStore, rankWithG4, recordRetrieval, transitionTrial,
+  submitReceipt, readReceipt, recoverReceipt, createSnapshot, restoreSnapshot,
+  readRecoveryState, bindingOf, addExperienceCandidate, recordCounterexample,
+  revalidateExperience, revokeExperience, supersedeExperience, experienceGrowth,
+} from './core/vpe-index.mjs'
 
 export const name = 'dsh-hanlin'
+export const version = '0.3.0-rc.1'
 export const inject = ['tools']
 
 const OUT_DEF = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
@@ -16,13 +28,15 @@ const MAX_RESULTS = 10
 export function suggestClassification(entry = {}) {
   const text = `${entry.title ?? ''} ${entry.content ?? ''}`
   const note = String(entry.source?.note ?? '')
-  if (/target=user/i.test(note) || /(禁止|必须|永远不要|切勿|严禁|规则|约定|偏好|规范|纪律|不得)/.test(text)) {
-    return { layer: 'M4', kind: 'Rule', reason: '含规则/约束语义或源自 USER.md' }
+  // 原词表把"约定/偏好/规范/纪律/结论"这类日常词判成律令或决策，
+  // 生活文本会被误升级到 M4 最高优先级段。M4 只认强约束语义；决策只认明确裁决词。
+  if (/target=user/i.test(note) || /(禁止|必须|永远不要|切勿|严禁|不得|不允许|务必|一律不)/.test(text)) {
+    return { layer: 'M4', kind: 'Rule', reason: '含强约束/禁止语义或源自 USER.md' }
   }
-  if (/(决定|裁决|选用|方案|架构|弃用|替代|切换|采用|结论)/.test(text)) {
-    return { layer: 'M3', kind: 'Decision', reason: '含决策/方案语义' }
+  if (/(决定|裁决|选用|弃用|替代|切换|采用|架构定|方案定|结论是|定为|敲定)/.test(text)) {
+    return { layer: 'M3', kind: 'Decision', reason: '含决策/方案裁决语义' }
   }
-  if (/(待办|进度|下一步|当前任务|临时|正在)/.test(text)) {
+  if (/(待办|下一步|当前任务|临时|正在|尚未完成|进行中|还没做完)/.test(text)) {
     return { layer: 'M1', kind: 'Claim', reason: '含短期任务/进度语义' }
   }
   return { layer: 'M2', kind: 'Fact', reason: '项目事实/技术根因' }
@@ -95,20 +109,452 @@ export function apply(ctx, config = {}) {
   const dataDir = resolveDataDir(config, ctx)
   prepareDataDir(dataDir)
   const scope = createProjectScope(Array.isArray(config.projectRoots) ? config.projectRoots : [])
+  const vpeEnabled = config.vpe?.enabled === true
+  const maintenanceTickets = new Set()
+  const maintenanceVerifier = vpeEnabled
+    ? (auth, operation) => {
+      if (!auth || auth.scope !== 'vpe-restore' || !maintenanceTickets.has(auth.id)) return { ok: false, code: 'INVALID_MAINTENANCE' }
+      if (!['restore', 'import'].includes(operation)) return { ok: false, code: 'OPERATION_DENIED' }
+      if (!Number.isSafeInteger(auth.at) || Date.now() - auth.at > 60_000) return { ok: false, code: 'MAINTENANCE_EXPIRED' }
+      return { ok: true }
+    }
+    : null
   const store = openMemoryStore({
     file: path.join(dataDir, 'memory.json'),
     searchEngine: engine,
     gate: userGate({ source: 'dsh-hanlin-instance' }),
+    maintenanceVerifier,
   })
   const revoked = new Set()
   // LIFECYCLE: disposal is a hard fence. Tools and service reads must not use the
   // closed store after the host unloads this plugin; late callbacks return CLOSED.
   let disposed = false
+  // 运行时紧急暂停开关，UI 可经 /pause 切换，
+  // 不必改 YAML + 重启。只影响自动采集与注入，不影响用户主动审核/纠错。
+  let paused = false
   const disposers = []
 
   const closed = () => ({ ok: false, code: 'CLOSED' })
   const isAuthorized = (sessionId) => !revoked.has(sessionId)
     && !(typeof config.revocationFile === 'string' && config.revocationFile && fs.existsSync(config.revocationFile))
+  const UI_TOKEN = Symbol('hanlin-ui-local')
+  const uiTrusted = Object.freeze({ actor: 'user', confirmed: true, sessionId: 'ui:local', __ui: UI_TOKEN })
+  const trustedWriteGate = (trusted) => {
+    try {
+      if (trusted?.__ui === UI_TOKEN) return userGate({ source: 'dsh-hanlin-ui', confirmed: true, sessionId: 'ui:local' })
+      const gate = trustedUser(trusted)
+      if (!gate || typeof trusted.sessionId !== 'string' || !trusted.sessionId) return null
+      if (!isAuthorized(trusted.sessionId)) return null
+      return gate
+    } catch { return null }
+  }
+
+  // AMC-1/2-R1：默认关闭；只注册 PromptContext，不新增工具/路由/权限。
+  // 授权统一走主插件 isAuthorized；缺失或异常一律 fail-closed。
+  let amc = null
+  if (config.amc?.enabled === true) {
+    amc = createAmcController({
+      store,
+      config: {
+        ...config.amc,
+        projectIdFor: (cwd) => scope.projectIdFor(cwd),
+        ledgerKey: dataDir,
+        ...(config.amc.debug === true ? { debugLogPath: `${dataDir}/amc-debug.jsonl` } : { debugLogPath: undefined }),
+      },
+      authorize: (sessionId) => {
+        try {
+          return !disposed && typeof sessionId === 'string' && sessionId.length > 0 && isAuthorized(sessionId)
+        } catch {
+          return false
+        }
+      },
+    })
+    ctx.inject(['systemPrompt'], (amcCtx) => {
+      const dispose = amcCtx.systemPrompt.context({
+        name: 'hanlin:amc-memory',
+        order: 900,
+        // 记忆正文是不可信历史数据，可能含 {{...}} 字面量（例如某条记忆记录了
+        // dsh-tavern 的 {{tavern_nsfw}} 变量名）。DSH 的 systemPrompt.context 默认会对
+        // 文本做严格模板插值，遇到未注册变量会直接抛
+        // "unknown prompt variable ... in context hanlin:amc-memory"，
+        // 导致整轮 system prompt 装配失败。这里关闭插值，让注入文本保持字面。
+        // （此前以外部补丁形式存在，每次升级都会丢， 正式纳入代码。）
+        interpolate: false,
+        text: (assembleCtx) => {
+          if (disposed || paused) return ''
+          try { return amc.render(assembleCtx) } catch { return '' }
+        },
+      })
+      if (typeof amcCtx.effect === 'function') amcCtx.effect(() => dispose)
+    })
+    const capture = config.amc.capture?.enabled === true
+      ? createEventCollector({ file: path.join(dataDir, 'amc-events.jsonl') })
+      : null
+    // E01 闭环（事故 历史事故 后加固版）：
+    // - 默认关闭，必须 config.amc.induction.enabled === true 才启用；
+    // - 只写 M1/Draft/Unverified/Pending 候选，绝不自动 verify/晋级；
+    // - 依赖 induceCandidates 的降质防护：tool 名为空、结果 unknown、生命周期事件一律不产候选；
+    // - 节流 + 单轮上限，避免刷爆正式库。
+    const inductionEnabled = config.amc.induction?.enabled === true
+    const inductionMinIntervalMs = Number.isFinite(config.amc.induction?.minIntervalMs)
+      ? Math.max(0, config.amc.induction.minIntervalMs) : 30000
+    const inductionSeen = new Set()
+    let inductionLastAt = 0
+    // capture.list 返回 amc-events.jsonl 里最多 1000 条历史事件，
+    // 而 inductionSeen 是进程内 Set，重启后清空。插件每次启动后的第一次归纳会把整个历史
+    // 文件重放一遍 —— 实机首启 4 分钟生成 25 条跨会话"工具执行完成"流水账候选（含 490 步、
+    // 2569 步的老会话），与 历史事故 同源。只归纳本次启动之后产生的事件；
+    // 重启前未处理的旧事件不补，宁可漏也不刷库。
+    const inductionStartedAt = Date.now()
+    const newEventsOnly = () => capture.list().filter((e) => Number(e?.at ?? 0) >= inductionStartedAt)
+    const inducePending = (session) => {
+      if (!capture || !inductionEnabled || disposed) return null
+      const nowAt = Date.now()
+      if (nowAt - inductionLastAt < inductionMinIntervalMs) return { ok: false, code: 'THROTTLED' }
+      const cwd = session?.header?.cwd ?? null
+      const project = scope.projectIdFor(cwd)
+      if (!project.ok) return { ok: false, code: project.code }
+      let candidates
+      try { candidates = induceCandidates(newEventsOnly()) } catch { return { ok: false, code: 'INDUCE_FAILED' } }
+      const fresh = candidates.filter((c) => !inductionSeen.has(c.id))
+      if (!fresh.length) { inductionLastAt = nowAt; return { ok: true, added: 0 } }
+      let added = 0
+      for (const c of fresh) {
+        if (added >= 5) break
+        // 整改：审核晋级会把 amc-event 候选从 M1 提升为 M2，去重键（含 layer）
+        // 因此变化，重放同一事件会再落一条。这里先按"同项目同正文"做存在性检查，
+        // 让归纳幂等与层级变更解耦。
+        const dup = store.all().some((e) => String(e.content ?? '') === c.content
+          && (e.projectId ?? null) === project.projectId)
+        if (dup) { inductionSeen.add(c.id); continue }
+        const gate = modelGate({ source: 'dsh-hanlin-amc', sessionId: session?.id ?? null, cwd, projectId: project.projectId })
+        try {
+          const r = store.add({
+            layer: 'M1', kind: c.kind, title: c.title, content: c.content,
+            projectId: project.projectId, actor: 'model',
+          }, {
+            gate,
+            // 不新增 SOURCE_KINDS 枚举：复用 session_ref，事件 id 放 note 保持可追溯。
+            trustedSource: {
+              kind: 'session_ref',
+              sessionId: c.source?.sessionId ?? session?.id ?? null,
+              seq: Number.isSafeInteger(c.source?.seq) ? c.source.seq : undefined,
+              note: `amc-event:${c.evidence?.eventId ?? c.id}`,
+            },
+          })
+          inductionSeen.add(c.id)
+          if (r.ok && r.duplicate !== true) added += 1
+        } catch { inductionSeen.add(c.id) }
+      }
+      inductionLastAt = nowAt
+      return { ok: true, added }
+    }
+    if (typeof ctx.on === 'function') {
+      // 宿主 agentEvents 的监听器签名是
+      // callback(carrier, name, {...payload, agent})
+      // （dsh-agent/lib/index.js agentEvents: args=[carrier, name, fused(payload)]）。
+      // 原实现只写了一个形参，拿到的是 carrier，读 payload.message 永远 undefined，
+      // 所以 claimed / inserted 两条路径实际是死代码；线上能工作是因为
+      // agent/inbox/spliced 走了 session/event 那条兜底。
+      // 这里改成兼容两种签名：三参取第三个，单参就取第一个。
+      const observeInbox = (a, _name, c) => {
+        if (disposed || paused) return
+        try {
+          const payload = c ?? a
+          const sid = payload?.agent?.session?.id ?? a?.agent?.session?.id
+          const message = payload?.message ?? a?.message
+          if (sid && message) amc.observeUserMessage(sid, message)
+        } catch {}
+      }
+      ctx.on('agent/inbox/claimed', observeInbox)
+      ctx.on('agent/inbox/inserted', observeInbox)
+      // 取消任务时宿主 emit agent/inbox/discarded（源码 L200），
+      // 之前没监听，被撤回的消息会继续当作 query 参与召回。
+      ctx.on('agent/inbox/discarded', (carrier, _name, payload) => {
+        if (disposed) return
+        try {
+          const sid = payload?.agent?.session?.id ?? carrier?.agent?.session?.id
+          if (sid) amc.forgetQuery(sid)
+        } catch {}
+      })
+      ctx.on('session/event', (session, event) => {
+        const type = String(event?.type ?? '')
+        if (type.startsWith('compaction/')) amc.onCompaction(session?.id, type)
+        if (type === 'session/disposed') amc.clear(session?.id)
+        if (type === 'agent/inbox/spliced' && Array.isArray(event?.data?.inserted)) {
+          for (const m of event.data.inserted) {
+            try { amc.observeUserMessage(session?.id, m) } catch {}
+          }
+        }
+        if (capture && !paused) {
+          try {
+            const observed = capture.observe(session, event)
+            if (observed?.ok && (type === 'tool/result' || type === 'turn/end')) inducePending(session)
+          } catch {}
+        }
+      })
+    }
+    ctx.provide('hanlinAmc', {
+      version: AMC_VERSION,
+      pluginVersion: '0.3.0-rc.1',
+      status() {
+        return disposed ? { ok: false, code: 'CLOSED' } : {
+          ok: true, enabled: true, stats: amc.stats(),
+          capture: capture ? capture.stats() : null,
+          induction: config.amc.induction?.enabled === true,
+          revocationContract: {
+            stopNewInjection: true,
+            declareOldInvalid: true,
+            removeFromFutureRequests: false,
+            historyMayRemain: true,
+            providerRetraction: 'NOT_POSSIBLE',
+            notice: '停止新增注入；历史内容可能仍保留在会话并进入后续请求；本地撤权不能收回已发送给模型服务商的数据。',
+          },
+        }
+      },
+      revoke(sessionId) { return amc.revoke(sessionId) },
+      renderForSession(session) { return disposed ? '' : amc.render({ agent: { session } }) },
+      stats() { return amc.stats() },
+      events() { return capture ? capture.list() : [] },
+      candidates() {
+        if (!capture || config.amc.induction?.enabled !== true) return []
+        return induceCandidates(capture.list())
+      },
+    })
+    disposers.push(() => { try { capture?.close() } catch {} })
+  }
+
+  // 联合 VPE：默认关闭；与 AMC 共用 dataDir 与权限判定，不新增工具/路由。
+  let vpe = null
+  if (vpeEnabled) {
+    const experienceFile = path.join(dataDir, 'experience.json')
+    const vpeGate = userGate({ source: 'dsh-hanlin-vpe' })
+    const vpeMaintenanceGate = createWriteGate({ actor: 'user', confirmed: true, maintenance: true, source: 'dsh-hanlin-vpe' })
+    let experienceStore = null
+    let vpeError = null
+    try {
+      experienceStore = openExperienceStore({ file: experienceFile, gate: vpeGate, maintenanceVerifier })
+    } catch (error) {
+      vpeError = error?.code ?? 'VPE_UNAVAILABLE'
+    }
+    const unavailable = () => ({ ok: false, code: vpeError ?? 'VPE_UNAVAILABLE' })
+    const vpeCtx = (trusted) => {
+      try {
+        if (!trustedUser(trusted)) return null
+        if (typeof trusted.sessionId !== 'string' || !trusted.sessionId) return null
+        if (!isAuthorized(trusted.sessionId)) return null
+        // Public service context: project is derived from trusted cwd only.
+        if (typeof trusted.cwd !== 'string' || !trusted.cwd) return null
+        const project = scope.projectIdFor(trusted.cwd)
+        if (!project.ok) return null
+        if (trusted.projectId && trusted.projectId !== project.projectId) return null
+        return {
+          actor: 'user', confirmed: true, sessionId: trusted.sessionId, seq: 0,
+          visibleProjects: [project.projectId], projectId: project.projectId, global: false,
+          hostAttestor: trusted.hostAttestor, trialAuthorized: trusted.trialAuthorized === true,
+        }
+      } catch { return null }
+    }
+    // Internal AMC callback context: project may come from config/session mapping, never request body.
+    const vpeCtxFromAmc = (amcCtx) => {
+      try {
+        if (typeof amcCtx?.sessionId !== 'string' || !amcCtx.sessionId) return null
+        if (!isAuthorized(amcCtx.sessionId)) return null
+        const project = amcCtx.projectId
+        if (typeof project !== 'string' || !project) return null
+        return {
+          actor: 'user', confirmed: true, sessionId: amcCtx.sessionId, seq: 0,
+          visibleProjects: [project], projectId: project, global: false,
+        }
+      } catch { return null }
+    }
+    const searchVpe = (ctx, query = {}) => rankWithG4({
+      entries: currentView(store.all()), query,
+      search: retrieve, limit: Math.min(100, Math.max(1, Number(query.limit) || 50)),
+      experienceStore, ctx, validator: query.validator,
+      expectedValidator: config.vpe.expectedValidator,
+      mode: query.mode === 'trial' ? 'trial' : 'normal',
+    })
+    vpe = {
+      enabled: true,
+      status() {
+        if (disposed) return closed()
+        const recovery = readRecoveryState({ targetDir: dataDir })
+        return {
+          ok: true, enabled: true, available: !!experienceStore && recovery.vpeAvailable,
+          reason: vpeError, recovery, experience: experienceStore?.state() ?? null,
+          expectedValidator: config.vpe.expectedValidator ?? null,
+        }
+      },
+      resolve(trusted, entryId) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const entry = store.all().find((e) => e.id === entryId)
+        if (!entry) return { ok: false, code: 'NOT_FOUND' }
+        return { ok: true, ...experienceStore.resolveExperience(entry, ctx) }
+      },
+      search(trusted = {}, query = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const entries = searchVpe(ctx, query)
+        return { ok: true, entries }
+      },
+      addExperience(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const entry = store.all().find((e) => e.id === input.entryId)
+        if (!entry) return { ok: false, code: 'NOT_FOUND' }
+        const visible = entry.scope === 'global' ? ctx.global === true : ctx.visibleProjects.includes(entry.projectId)
+        if (!visible) return { ok: false, code: 'SCOPE_DENIED' }
+        return experienceStore.addExperience({ entry, payload: input.payload ?? {}, relation: input.relation }, { gate: vpeGate })
+      },
+      recordRetrieval(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const entry = store.all().find((e) => e.id === input.entryId)
+        if (!entry) return { ok: false, code: 'NOT_FOUND' }
+        return recordRetrieval({ store: experienceStore, entry, ...input, ctx, gate: vpeGate })
+      },
+      transitionTrial(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return transitionTrial({ store: experienceStore, ...input, ctx, gate: vpeGate })
+      },
+      submitReceipt(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return submitReceipt({ store: experienceStore, claim: input.claim, input: input.receipt ?? input, ctx, gate: vpeGate })
+      },
+      readReceipt(trusted = {}, id) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return readReceipt({ store: experienceStore, id, ctx })
+      },
+      recoverReceipt(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        const ctx = vpeCtx(trusted)
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        return recoverReceipt({ store: experienceStore, claim: input.claim, input: input.receipt ?? input, ctx, receiptId: input.receiptId })
+      },
+      candidateFromEvent(event = {}) {
+        if (disposed) return closed()
+        const candidates = induceCandidates([{ ...event, schema: 'amc-event-v1' }])
+        return { ok: true, candidates, requiresHumanReview: true, trialApplied: false, receiptCreated: false }
+      },
+      lifecycle(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        // SECURITY: only the trusted call context grants user authority; never input.*.
+        let ctx
+        try { ctx = vpeCtx(trusted) } catch { return { ok: false, code: 'UNAUTHORIZED' } }
+        if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
+        const op = String(input.operation ?? '')
+        if (!['counterexample', 'revalidate', 'revoke', 'supersede', 'growth'].includes(op)) {
+          return { ok: false, code: 'OPERATION_DENIED' }
+        }
+        const visible = (entry) => {
+          if (!entry) return false
+          if (entry.scope === 'global') return ctx.global === true
+          return ctx.visibleProjects.includes(entry.projectId)
+        }
+        const target = input.id ? experienceStore.getRow(input.id) : null
+        if (op !== 'growth') {
+          if (!target || target.type !== 'experience') return { ok: false, code: 'NOT_FOUND' }
+          const bound = store.all().find((e) => e.id === target.binding?.entryId)
+          if (!bound || !visible(bound)) return { ok: false, code: 'SCOPE_DENIED' }
+          const currentBinding = bindingOf(bound)
+          if (target.binding?.revision !== currentBinding.revision || target.binding?.contentHash !== currentBinding.contentHash) {
+            return { ok: false, code: 'BINDING_STALE' }
+          }
+        }
+        try {
+          if (op === 'counterexample') return recordCounterexample({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (op === 'revalidate') return revalidateExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (op === 'revoke') return revokeExperience({ store: experienceStore, ...input, ctx, gate: vpeGate })
+          if (op === 'supersede') {
+            const entry = store.all().find((e) => e.id === input.entryId)
+            if (!entry || !visible(entry)) return { ok: false, code: 'SCOPE_DENIED' }
+            const { entry: _ignored, ...rest } = input
+            return supersedeExperience({ store: experienceStore, ...rest, entry, ctx, gate: vpeGate })
+          }
+          if (op === 'growth') return { ok: true, ...experienceGrowth({ store: experienceStore, ...input }) }
+        } catch (error) { return { ok: false, code: error?.code ?? 'VPE_LIFECYCLE_FAILED' } }
+        return { ok: false, code: 'UNKNOWN_OPERATION' }
+      },
+      snapshot(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        if (!vpeCtx(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        const files = ['memory.json']
+        if (fs.existsSync(experienceFile)) files.push('experience.json')
+        return createSnapshot({ sourceDir: dataDir, snapshotDir: input.snapshotDir, files, createdAt: input.createdAt ?? Date.now(), storeEpoch: store.writerInfo().epoch })
+      },
+      restore(trusted = {}, input = {}) {
+        if (disposed) return closed()
+        if (!experienceStore) return unavailable()
+        if (!vpeCtx(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+        const ticket = { id: crypto.randomUUID(), at: Date.now(), scope: 'vpe-restore' }
+        maintenanceTickets.add(ticket.id)
+        try {
+          return restoreSnapshot({ snapshotDir: input.snapshotDir, targetDir: dataDir, memoryStore: store, experienceStore, gate: vpeMaintenanceGate, maintenanceAuth: ticket })
+        } finally { maintenanceTickets.delete(ticket.id) }
+      },
+      close() { try { experienceStore?.close() } catch {} ; experienceStore = null; return { ok: true } },
+    }
+    ctx.provide('hanlinVpe', vpe)
+    disposers.push(() => { try { vpe.close() } catch {} })
+
+    // G1：仅 VPE G4 通过且返回前 resolve 复核合格的条目进入 AMC 自动召回。
+    if (amc) {
+      amc.setVpeRecall((query, amcCtx) => {
+        if (!experienceStore) return []
+        // Internal callback context: projectId comes from AMC's trusted assembly context,
+        // never from a request body; public vpe.search still requires a verified cwd.
+        const ctx = vpeCtxFromAmc(amcCtx)
+        if (!ctx) return []
+        // 经验行的 state='active' 只表示"未失效"，不等于"已验证"。
+        // 自动注入必须要求该经验存在 state==='verified' 的受控试用记录，
+        // 否则 addExperience 一建行就能进 system prompt，绕过 trial→G3-O→verified 全链路。
+        const verifiedTrials = new Set(
+          experienceStore.rows('trial').filter((t) => t.state === 'verified').map((t) => t.experienceId),
+        )
+        // Headless first assembly may not expose the just-submitted task yet; fall back to
+        // a small currently-qualified project experience set rather than injecting nothing.
+        const entries = searchVpe(ctx, { q: query || '', limit: query ? 5 : 3, mode: 'normal' })
+        const out = []
+        for (const entry of entries) {
+          const check = experienceStore.resolveExperience(entry, ctx)
+          if (!check.applicable) continue
+          if (!verifiedTrials.has(check.row.id)) continue
+          const binding = bindingOf(entry)
+          const expRow = check.row ?? experienceStore.getRow?.(check.row?.id)
+          const advice = expRow?.payload?.advice ?? expRow?.payload?.content
+          out.push({
+            id: entry.id, revision: binding.revision,
+            grade: expRow?.grade ?? entry.effectiveGrade ?? entry.grade ?? 'G3-A',
+            content: advice ?? entry.content ?? '',
+          })
+          if (out.length >= 5) break
+        }
+        return out
+      })
+    }
+  }
   const bridge = createBridge({
     store,
     search: retrieve,
@@ -124,6 +570,7 @@ export function apply(ctx, config = {}) {
   })
   const service = {
     owner: 'hanlin',
+    version: '0.3.0-rc.1',
     bridge,
     getRuleSnapshot(trusted = {}) {
       if (disposed) return closed()
@@ -186,43 +633,67 @@ export function apply(ctx, config = {}) {
         source: 'dsh-hanlin-service', sessionId: trusted.sessionId,
         cwd: trusted.cwd, projectId: project.projectId,
       })
+      // 补 task 状态的产品入口。
+      // asTask=true 且 layer=M1 时写 source.kind='task' + sessionId=null，
+      // 经用户 verify 后即可进 AMC 稳定段显示 [任务]；模型不能自行晋级。
+      const asTask = input?.asTask === true && layer === 'M1'
+      const trustedSource = asTask
+        ? {
+          kind: 'task',
+          taskId: typeof input.taskId === 'string' && input.taskId.trim() ? input.taskId.trim() : undefined,
+          note: `origin-session:${trusted.sessionId}`,
+        }
+        : { kind: 'session_ref', sessionId: trusted.sessionId }
       try {
-        return store.add({ layer, kind, content: input?.content, title: input?.title }, {
-          gate, trustedSource: { kind: 'session_ref', sessionId: trusted.sessionId },
-        })
+        return store.add({
+          layer, kind, content: input?.content, title: input?.title,
+          ...(asTask ? { sessionId: null } : {}),
+        }, { gate, trustedSource })
       } catch (error) {
         return { ok: false, code: error?.code ?? 'WRITE_FAILED' }
       }
     },
     verify(trusted = {}, id, reasonOrOpts) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       const opts = (reasonOrOpts && typeof reasonOrOpts === 'object') ? reasonOrOpts : { reason: reasonOrOpts }
-      return store.verify(id, { ...opts, gate })
+      // 自动归纳（amc-event）候选默认 M1，而 M1 不进 AMC 稳定段，
+      // 导致"用户审核通过也永远不会被后续任务自动应用"，闭环断在最后一步。
+      // 用户确认生效时，若未显式指定 layer，把这类候选提升为 M2 事实（kind 保持不变）；
+      // 显式指定 layer 时尊重用户选择，不覆盖。
+      let nextOpts = opts
+      if (opts?.layer === undefined) {
+        const entry = store.all().find((e) => e.id === id)
+        const note = String(entry?.source?.note ?? '')
+        if (entry && entry.layer === 'M1' && note.startsWith('amc-event:')) {
+          nextOpts = { ...opts, layer: 'M2' }
+        }
+      }
+      return store.verify(id, { ...nextOpts, gate })
     },
     setLock(trusted = {}, id, locked, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.setLock(id, locked === true, { gate, reason })
     },
     supersede(trusted = {}, id, input = {}, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.supersede(id, { layer: 'M2', kind: 'Fact', ...input }, { gate, reason })
     },
     reject(trusted = {}, id, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.reject(id, { gate, reason })
     },
     /** 人类显式恢复：只能针对同范围、同正文的历史条目，生成新候选待再审。 */
     restore(trusted = {}, id, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       const target = store.all().find((e) => e.id === id)
       if (!target) return { ok: false, code: 'NOT_FOUND' }
@@ -233,7 +704,7 @@ export function apply(ctx, config = {}) {
     },
     archive(trusted = {}, id, reason) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.archive(id, { gate, reason })
     },
@@ -284,6 +755,9 @@ export function apply(ctx, config = {}) {
       if (!isAuthorized(trusted.sessionId)) return JSON.stringify({ ok: false, code: 'UNAUTHORIZED' })
       const rows = retrieve(visible, { q: String(args?.q ?? '').slice(0, 200), limit })
         .slice(0, limit)
+        // 主动检索此前不过敏感形态过滤，AMC 侧会丢的行
+        // 这里仍返回原文。统一按 isSensitiveText 丢弃，保持两条召回路径的过滤口径一致。
+        .filter((e) => !isSensitiveText(`${e.title ?? ''} ${e.content ?? ''}`))
         .map((e) => {
           const safe = neutralizeInstructionLike(e.content)
           const safeTitle = neutralizeInstructionLike(e.title ?? '')
@@ -312,6 +786,8 @@ export function apply(ctx, config = {}) {
         title: { type: 'string' },
         layer: { type: 'string', enum: ['M1', 'M2', 'M3', 'M4'], description: 'optional memory layer: M1(short-term), M2(fact), M3(decision), M4(rule)' },
         kind: { type: 'string', enum: ['Fact', 'Claim', 'Hypothesis', 'Decision', 'Rule'], description: 'optional memory kind' },
+        asTask: { type: 'boolean', description: 'M1 only: mark as project task state (requires user verification before injection)' },
+        taskId: { type: 'string', description: 'optional stable task id when asTask=true' },
       },
       required: ['content'],
       additionalProperties: false,
@@ -400,6 +876,20 @@ export function apply(ctx, config = {}) {
       }))
     }
     const requireConfirm = (body) => (body?.confirm === true ? null : json({ ok: false, code: 'CONFIRMATION_REQUIRED', error: '写操作需要显式 confirm' }, 400))
+    // 请求正文不得自造项目归属。
+    // body.projectId 必须是已注册的 projectId；缺省时落到第一个注册项目，
+    // 否则 UI 手写的记忆会因 projectId 为空而永远不可见。
+    const knownProjects = new Set(
+      (Array.isArray(config.projectRoots) ? config.projectRoots : [])
+        .map((r) => (r && typeof r.projectId === 'string' ? r.projectId.trim() : '')).filter(Boolean),
+    )
+    const defaultProjectId = knownProjects.size ? [...knownProjects][0] : undefined
+    const resolveBodyProjectId = (raw) => {
+      if (typeof raw !== 'string' || !raw.trim()) return { ok: true, projectId: defaultProjectId }
+      const pid = raw.trim()
+      if (knownProjects.size && !knownProjects.has(pid)) return { ok: false, code: 'PROJECT_UNKNOWN' }
+      return { ok: true, projectId: pid }
+    }
 
     route('/status', ['GET'], async () => {
       const snap = service.status()
@@ -423,7 +913,11 @@ export function apply(ctx, config = {}) {
 
       let entries
       if (q) {
-        entries = retrieve(filtered, { q, limit })
+        // 注入行里的 mem-xxx id 必须能反查到条目。
+        const byId = /^mem-[0-9a-f-]+$/i.test(q)
+        entries = byId
+          ? filtered.filter((e) => e.id === q).slice(0, limit)
+          : retrieve(filtered, { q, limit })
       } else {
         entries = filtered.slice().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, limit)
       }
@@ -431,7 +925,8 @@ export function apply(ctx, config = {}) {
         ok: true,
         total: filtered.length,
         counts: store.snapshot().counts,
-        entries: entries.map((e) => ({ ...e, suggested: suggestClassification(e) })),
+        // 附 rev，供 UI 与 AMC 注入行 [记忆 id rev=xxxxxxxx] 对齐核对。
+        entries: entries.map((e) => ({ ...e, rev: revisionOf(e).slice(0, 8), suggested: suggestClassification(e) })),
       })
     })
 
@@ -439,6 +934,8 @@ export function apply(ctx, config = {}) {
       const body = await readBody(request)
       const denied = requireConfirm(body)
       if (denied) return denied
+      const pidRes = resolveBodyProjectId(body.projectId)
+      if (!pidRes.ok) return json({ ok: false, code: pidRes.code, error: 'projectId 未注册，拒绝写入' }, 400)
       const gate = userGate({ source: 'dsh-hanlin-ui', confirmed: true })
       const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined
       const suggested = suggestClassification({ title, content: body.content })
@@ -453,8 +950,16 @@ export function apply(ctx, config = {}) {
         kind,
         title,
         content: body.content,
-        projectId: typeof body.projectId === 'string' && body.projectId.trim() ? body.projectId.trim() : undefined,
+        projectId: pidRes.projectId,
         scope: body.scope === 'global' && layer === 'M4' ? 'global' : 'project',
+        // taskStateScope 要求 source.kind='task'，但此前没有任何
+        // 产品入口能产生它（/entry 不收 source，submit 固定 session_ref），该分支是死代码。
+        // 这里补显式任务态入口：asTask=true 时写 source.kind='task' + taskId。
+        // 注意 store.add 会用 gate.sessionId（UI 为 null）填充 sessionId，taskStateScope
+        // 要求无 sessionId，UI 路径天然满足；工具路径不提供 asTask。
+        source: body.asTask === true
+          ? { kind: 'task', taskId: typeof body.taskId === 'string' && body.taskId.trim() ? body.taskId.trim() : undefined }
+          : undefined,
       }
       return fromStore(store.add(entryInput, { gate }))
     })
@@ -464,7 +969,7 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.verify({ actor: 'user', confirmed: true }, body.id, {
+      return fromStore(service.verify(uiTrusted, body.id, {
         reason: body.reason,
         title: body.title,
         content: body.content,
@@ -490,7 +995,7 @@ export function apply(ctx, config = {}) {
           results.push({ id: id ?? null, ok: false, code: 'INVALID' })
           continue
         }
-        const r = service.verify({ actor: 'user', confirmed: true }, id, {
+        const r = service.verify(uiTrusted, id, {
           reason: typeof item === 'object' ? (item.reason ?? body.reason ?? 'ui batch verify') : (body.reason ?? 'ui batch verify'),
           title: typeof item === 'object' ? item.title : undefined,
           content: typeof item === 'object' ? item.content : undefined,
@@ -505,12 +1010,56 @@ export function apply(ctx, config = {}) {
       return json({ ok: true, succeeded, failed, results })
     })
 
+    // UI 改进：统一批量处理入口。待审核页的候选可批量确认/拒绝/归档，
+    // 避免逐条点击。reject/archive 只对 candidate 生效（active 需 invalidate/supersede）。
+    route('/batch', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      const action = String(body?.action ?? '')
+      if (!['verify', 'reject', 'archive'].includes(action)) {
+        return json({ ok: false, error: 'action 必须是 verify/reject/archive' }, 400)
+      }
+      const items = Array.isArray(body?.items) ? body.items.slice(0, 200) : []
+      if (items.length === 0) return json({ ok: false, error: '缺少待处理列表' }, 400)
+      const results = []
+      let succeeded = 0
+      let failed = 0
+      for (const item of items) {
+        const id = typeof item === 'string' ? item : item?.id
+        if (typeof id !== 'string' || !id) {
+          failed += 1
+          results.push({ id: id ?? null, ok: false, code: 'INVALID' })
+          continue
+        }
+        let r
+        if (action === 'verify') {
+          r = service.verify(uiTrusted, id, {
+            reason: (typeof item === 'object' ? item?.reason : undefined) ?? body.reason ?? 'ui batch verify',
+            title: typeof item === 'object' ? item.title : undefined,
+            content: typeof item === 'object' ? item.content : undefined,
+            layer: typeof item === 'object' ? item.layer : undefined,
+            kind: typeof item === 'object' ? item.kind : undefined,
+            scope: typeof item === 'object' ? item.scope : undefined,
+          })
+        } else if (action === 'reject') {
+          r = service.reject(uiTrusted, id, body.reason ?? 'ui batch reject')
+        } else {
+          r = service.archive(uiTrusted, id, body.reason ?? 'ui batch archive')
+        }
+        if (r?.ok) succeeded += 1
+        else failed += 1
+        results.push({ id, ok: Boolean(r?.ok), code: r?.code ?? null })
+      }
+      return json({ ok: true, action, succeeded, failed, results })
+    })
+
     route('/lock', ['POST'], async (request) => {
       const body = await readBody(request)
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.setLock({ actor: 'user', confirmed: true }, body.id, body.locked === true, body.reason))
+      return fromStore(service.setLock(uiTrusted, body.id, body.locked === true, body.reason))
     })
 
     route('/supersede', ['POST'], async (request) => {
@@ -519,21 +1068,43 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
       if (typeof body?.content !== 'string' || !body.content.trim()) return json({ ok: false, error: '缺少新内容' }, 400)
-      return fromStore(service.supersede({ actor: 'user', confirmed: true }, body.id, {
+      const pidRes = resolveBodyProjectId(body.projectId)
+      if (!pidRes.ok) return json({ ok: false, code: pidRes.code, error: 'projectId 未注册，拒绝写入' }, 400)
+      return fromStore(service.supersede(uiTrusted, body.id, {
         layer: body.layer ?? 'M2',
         kind: body.kind ?? 'Fact',
         title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
         content: body.content,
-        projectId: typeof body.projectId === 'string' && body.projectId.trim() ? body.projectId.trim() : undefined,
+        projectId: pidRes.projectId,
         scope: body.scope === 'global' ? 'global' : 'project',
       }, body.reason))
     })
 
     route('/checkup', ['GET'], async () => {
       // 只读：不写盘、不调模型、不自动整理；与 /status 同为无副作用读取。
-      const report = service.checkup({ actor: 'user', confirmed: true })
+      const report = service.checkup(uiTrusted)
       if (!report?.ok) return fromStore(report)
       return json(report)
+    })
+
+    // 把只读诊断与紧急开关暴露给本机 UI。
+    route('/amc-status', ['GET'], async () => json(
+      amc ? { ok: true, paused, ...amc.stats() } : { ok: false, code: 'AMC_DISABLED', paused },
+    ))
+    route('/vpe-status', ['GET'], async () => json(
+      vpe ? { ok: true, ...vpe.status() } : { ok: false, code: 'VPE_DISABLED' },
+    ))
+    route('/pause', ['POST'], async (request) => {
+      const denied = requireConfirm(await readBody(request))
+      if (denied) return denied
+      paused = true
+      return json({ ok: true, paused: true, scope: 'capture-and-injection' })
+    })
+    route('/resume', ['POST'], async (request) => {
+      const denied = requireConfirm(await readBody(request))
+      if (denied) return denied
+      paused = false
+      return json({ ok: true, paused: false })
     })
 
     route('/reject', ['POST'], async (request) => {
@@ -541,7 +1112,7 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.reject({ actor: 'user', confirmed: true }, body.id, body.reason ?? 'ui reject'))
+      return fromStore(service.reject(uiTrusted, body.id, body.reason ?? 'ui reject'))
     })
 
     route('/restore', ['POST'], async (request) => {
@@ -550,7 +1121,7 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
       const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason : 'ui restore'
-      return fromStore(service.restore({ actor: 'user', confirmed: true }, body.id, reason))
+      return fromStore(service.restore(uiTrusted, body.id, reason))
     })
 
     route('/archive', ['POST'], async (request) => {
@@ -558,7 +1129,7 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.archive({ actor: 'user', confirmed: true }, body.id, body.reason))
+      return fromStore(service.archive(uiTrusted, body.id, body.reason))
     })
   }
 
@@ -577,3 +1148,6 @@ export function apply(ctx, config = {}) {
   })
   return service
 }
+
+
+

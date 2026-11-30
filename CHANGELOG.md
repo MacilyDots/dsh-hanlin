@@ -1,43 +1,91 @@
 # Changelog
 
-## 0.2.0
+All notable changes to `dsh-hanlin` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-### 新增
+## [0.3.0] — 2026-12-01
 
-- 导出 `dsh-hanlin/bridge`，提供王朝 Bridge v1 契约入口。
-- 新增 `hanlin_memory_checkup` 只读体检工具，提供重复项、过期生效项、候选积压、潜在冲突与统计信息，全程只读且无模型调用。
-- `uiEnabled: true` 时注册 `GET /api/dsh-hanlin/checkup`、`POST /api/dsh-hanlin/reject` 和 `POST /api/dsh-hanlin/restore`。两个 `POST` 路由均需 `confirm`。
+### Added
 
-### 变更
+- **Automatic memory cycle (AMC)**, off by default. Registers dynamic context through `ctx.systemPrompt.context`; the stable system-prompt prefix is never rewritten, so KV Cache hit rate is preserved.
+  - Tiered token budgets: P0 stable `512` / P1 recall `1,000` / total `1,512` / per-session cumulative `4,096`. An oversized single entry is skipped instead of starving the rest.
+  - Same-title conflict handling: only the newest entry is injected and flagged `[conflict unresolved ×N]`; a conflicting twin is also excluded from the recall section.
+  - Credential filtering for both injection and retrieval, including full-width `：` / `＝` spellings.
+- **Optional deterministic event capture and candidate induction**, both off by default. Candidates are `M1 / Draft / Unverified` and require human confirmation.
+- **VPE (verified procedural experience)**, off by default. Separate `experience.json` bound to `memory.json` via `entryId + revision + contentHash`; `memory.json` keeps zero extension fields and stays fully `v0.2.0`-compatible.
+  - Trial state machine `retrieved → trial_applied → outcome_recorded → verified | invalid`.
+  - Three receipt grades: `G3-O` (objective), `G3-M` (human-confirmed), `G3-A` (agent self-report).
+  - A trial binds to a specific experience version; a superseded version needs its own trial before it can be injected.
+- **Restart-free emergency switch**: `POST /api/dsh-hanlin/pause` and `/resume`.
+- **Read-only diagnostics**: `GET /api/dsh-hanlin/amc-status` and `/vpe-status`.
+- **Batch review**: `POST /api/dsh-hanlin/batch` for bulk confirm/reject/archive.
+- **Task-state entries**: `asTask: true` on `/entry` and `hanlin_memory_submit`.
+- **Offline CLI**: `help`, `reject`, `restore`, `checkup`, and `vpe` subcommands in `tools/manage.mjs`.
 
-- 新增可选检索引擎 `bm25-v2`。10,000 条合成记忆下，两种引擎的 Recall@5 都为 0.964。BM25 的 MRR 为 0.893，复用索引的 p95 为 10.32 ms，含建索引的 p95 为 292.58 ms。原题集的 23 道有答案题中，BM25 漏召回 1 题，因此插件保持 `lexical-v1` 为默认引擎。[检索评测报告](eval/reports/retrieval-ab.md)
-- 模型重复提交与已生效条目完全相同的内容时，幂等返回既有条目，不再创建候选。
+### Changed
 
-### 安全
+- `/status` no longer performs a whole-library O(n²) conflict scan; on-demand checkups use `/checkup`, which scans by group with a cap.
+- `/list?q=<mem-id>` performs an exact ID lookup and returns `rev`.
 
-- 模型重提近期被人工拒绝的内容时返回 `RECENTLY_REJECTED`，重提已替代或已证伪的内容时返回 `REVIVAL_BLOCKED`。只有用户显式 `restore` 才能重新生成候选，新候选仍需审核。
-- `verify` 禁止直接复活已归档或已替代条目。
+### Fixed
 
-### 兼容
+- **First-turn task recall.** The host assembles the system prompt before appending the user message to the session, so `session.deriveMessages()` is empty on a fresh session. The query is now captured from `agent/inbox/claimed` / `inserted` / `spliced` before assembly.
+- **Host-injection pollution of the query.** One user message can carry several `<system-reminder>` blocks plus a bare time-context tail; all host injection is now stripped before the text is used as a retrieval query.
+- **Listener signature.** Host agent events dispatch `(carrier, name, {...payload, agent})`; the listener previously took a single parameter and read `carrier.message`, so the `claimed` and `inserted` paths never fired.
+- **Cancelled messages.** `agent/inbox/discarded` is now handled so a withdrawn message stops being used as the query.
+- **Induction replay after restart.** Induction used to replay the entire event file on every start. It now only considers events produced after the current plugin start.
+- **Self-referential induction noise.** `hanlin_*` tools are no longer treated as induction sources.
+- **Induction candidate quality.** Successful single tool calls no longer produce candidates; only cross-session repeated patterns and merged failure events do. Per-run cap lowered to 8.
+- **Checkup conflict over-reporting.** The conflict scan now uses the same same-title-different-content rule as the injector instead of a CJK unigram tokenizer that flagged nearly every pair.
+- **Short-query false hits.** A query shorter than 6 characters that carries no 4+ character identifier returns `QUERY_TOO_SHORT` instead of matching unrelated memories.
+- **Debug log privacy.** `amc-debug.jsonl` no longer records the user question text; it records length plus a non-reversible hash, suppresses the hash entirely for sensitive-looking queries, and caps the file at 4 MB. Debug logging remains off by default.
+- **System prompt variable interpolation.** `hanlin:amc-memory` registers `interpolate: false` so memory text containing `{{...}}` literals is no longer parsed as a prompt variable.
 
-- `searchEngine: bm25-v2` 启用新引擎。`lexical-v1` 保留 0.1.1 的检索排序。
-- 依赖和后台模型调用仍为零。
+### Security
 
-## 0.1.1
+- Model-supplied `sessionId` / `cwd` / `projectId` are still ignored in favour of host-trusted values.
+- A model cannot confirm, lock, or unlock its own memories.
 
-- 默认数据目录按 profile 隔离：`profileContext.dir/hanlin-data（无该服务时使用 DSH_PROFILE_DIR）`；显式 `dataDir` 优先，不回退 `cwd`。
-- 首次创建、权限不足、路径冲突给出明确诊断。
-- `uiEnabled` 现在同时控制管理 API 与页面状态；关闭时不注册管理路由，核心记忆工具仍可用。
-- CLI 必须显式传 `--data-dir`，不再默认 `cwd`；`LOCK_HELD` 输出 UI / 退出 DSH 的友好提示。
-- 补充英文 README、语言资源与图标。
-- 回归覆盖 profile 隔离、显式目录持久化、UI 开关、CLI 无 cwd 回退与锁冲突。
+### Known limitations
 
-## 0.1.0
+- Historical context cannot be physically retracted from the model provider (`providerRetraction: NOT_POSSIBLE`).
+- End-to-end request-level snapshot recovery after a host-triggered `/compact` is not fully validated on a real installation.
+- Cross-model / cross-provider continuity has not been empirically compared.
+- Derived memories hold no upstream pointer, so correcting a source does not invalidate derived entries automatically.
+- The file lock has no cross-machine heartbeat or TTL.
 
-- 五层记忆档案：M0 底档、M1 随记、M2 实录、M3 决议、M4 律令。
-- 四类内容性质：事实、决策、主张、假设；M4 固定为规则。
-- AI 只提候选，用户确认后才生效；锁定、版本化替代、归档留痕。
-- 双时态检索、按需检索、零后台模型调用。
-- 单文件 JSON 存储、跨进程文件锁、COW 原子写。
-- DSH 顶部平行「翰林」工作台：候选编辑、批量确认、响应式卡片网格。
-- MIT License。
+---
+
+## [0.2.0] — 2026-11-29
+
+### Added
+
+- **Dynasty Bridge v1** (`dsh-hanlin/bridge`) for external integrators.
+- **Second retrieval engine** `bm25-v2`: Chinese bigrams, term weighting, document-length normalization, and exact-anchor boosts for paths, commands, error codes, and identifiers. `lexical-v1` remains the default.
+- **Read-only checkup** (`hanlin_memory_checkup`) covering duplicates, expired-but-active entries, candidate backlog, and conflicts.
+- **Anti-revival** handling: idempotent writes, `RECENTLY_REJECTED`, `REVIVAL_BLOCKED`, and explicit restore.
+
+### Changed
+
+- Authority state only nudges retrieval ordering, capped at 1.10×.
+
+---
+
+## [0.1.1] — 2026-11-20
+
+### Fixed
+
+- Retrieval scoring regressions in the original lexical engine.
+
+---
+
+## [0.1.0] — 2026-11-13
+
+### Added
+
+- Initial release: five layers (M0–M4) × four kinds (Fact / Decision / Claim / Hypothesis).
+- Human-only confirmation gate; candidates never auto-promote.
+- Bitemporal records with versioned `supersede` and `as-of` queries.
+- Single-file JSON storage with a cross-process file lock, Epoch Fencing, and copy-on-write atomic persistence.
+- Native "Hanlin" workbench tab in the DSH desktop app.
+- Model tools: `hanlin_memory_search`, `hanlin_memory_submit`, `hanlin_memory_checkup`.
+- Prompt-injection defense via `[DATA]` prefixing and project-scoped retrieval isolation.

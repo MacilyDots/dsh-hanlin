@@ -3,7 +3,7 @@
 // The CLI never falls back to cwd for the data directory.
 import fs from 'node:fs'
 import path from 'node:path'
-import { openMemoryStore, userGate, maintenanceGate, currentView, queryBitemporal } from '../core/index.mjs'
+import { openMemoryStore, openExperienceStore, checkMemory, userGate, maintenanceGate, currentView, queryBitemporal } from '../core/index.mjs'
 
 const argv = process.argv.slice(2)
 const get = (name, fallback = null) => {
@@ -15,13 +15,31 @@ const command = argv[0]
 const inlineDataDir = argv.find((arg) => arg.startsWith('--data-dir='))
 const dataDirRaw = inlineDataDir ? inlineDataDir.slice('--data-dir='.length) : get('data-dir')
 const out = { command, dataDir: dataDirRaw ? path.resolve(dataDirRaw) : null, ok: false }
-const WRITE_COMMANDS = new Set(['add', 'verify', 'lock', 'unlock', 'supersede', 'archive', 'import'])
+const WRITE_COMMANDS = new Set(['add', 'verify', 'lock', 'unlock', 'supersede', 'archive', 'reject', 'restore', 'import'])
+const COMMANDS = {
+  help: '本帮助', status: '库状态', list: '列出条目（--all 含非当前视图）',
+  detail: '按 --id 查看条目', 'as-of': '按时点查询（--at --mode）',
+  add: '新增（--layer --kind --content --project-id --confirm）',
+  verify: '审核生效（--id --confirm）', reject: '拒绝候选（--id --reason --confirm）',
+  restore: '提议恢复历史条目（--id --reason --confirm）',
+  supersede: '版本替代（--id --content --confirm）',
+  lock: '锁定（--id --confirm）', unlock: '解锁（--id --confirm）',
+  archive: '归档（--id --confirm）', checkup: '只读体检（重复/过期/冲突）',
+  vpe: '经验库状态（行数/审计/暂停原因）',
+  import: '维护态导入快照（--file --maintenance --confirm --maintenance-token）',
+}
 
 function lockHint() {
   return '运行中的 DSH 持有翰林写锁。请在顶部「翰林」Tab 中管理，或完全退出 DSH 后重试离线 CLI。'
 }
 
-if (!dataDirRaw) {
+if (command === 'help' || command === '--help' || has('help') || argv.length === 0) {
+  console.log(JSON.stringify({
+    ok: true, usage: 'node tools/manage.mjs <command> --data-dir <绝对路径> [选项]',
+    commands: COMMANDS, note: '写命令必须带 --confirm；import/restore 需维护态授权。无 --data-dir 时只显示帮助。',
+  }, null, 2))
+  process.exitCode = 0
+} else if (!dataDirRaw) {
   out.error = '缺少 --data-dir。'
   out.hint = 'CLI 不默认使用 cwd。请传入目标 profile 的 dataDir；运行中的 DSH 请使用「翰林」Tab。'
   console.log(JSON.stringify(out, null, 2))
@@ -76,6 +94,22 @@ function run() {
     } else if (command === 'archive') {
       if (!has('confirm')) throw new Error('archive requires --confirm')
       out.result = store.archive(get('id'), { reason: get('reason', 'cli archive') })
+    } else if (command === 'reject') {
+      if (!has('confirm')) throw new Error('reject requires --confirm')
+      out.result = store.reject(get('id'), { reason: get('reason', 'cli reject') })
+    } else if (command === 'restore') {
+      if (!has('confirm')) throw new Error('restore requires --confirm')
+      const target = store.all().find((e) => e.id === get('id'))
+      if (!target) throw new Error('NOT_FOUND')
+      out.result = store.add({
+        layer: target.layer, kind: target.kind ?? target.type, title: target.title,
+        content: get('content') ?? target.content, projectId: target.projectId, scope: target.scope,
+      }, { gate, restoreOf: target.id, reason: get('reason', 'cli restore') })
+    } else if (command === 'checkup') {
+      out.result = checkMemory(store, { now: Date.now(), isAllowed: () => true })
+    } else if (command === 'vpe') {
+      const exp = openExperienceStore({ file: path.join(out.dataDir, 'experience.json'), gate })
+      try { out.result = exp.state() } finally { exp.close() }
     } else if (command === 'import') {
       if (!maintenanceAuthorized) throw new Error('import requires --maintenance --confirm and a matching maintenance token')
       out.result = store.importSnapshot(JSON.parse(fs.readFileSync(get('file'), 'utf8')))

@@ -44,7 +44,10 @@ const digest = (value) => createHash('sha256').update(canonical(value)).digest('
 
 /** Content revision: stable across clocks and processes, changes whenever the stored row changes. */
 export function revisionOf(entry) {
-  const { score, relevance, coverage, engine, revision, ...content } = entry
+  // 检索结果会附加 score/relevance/coverage/engine/exactMatch 等派生字段。
+  // 这些字段不是条目内容的一部分，必须在算 revision 时剥离，否则
+  // recheckBeforeReturn 会用"带打分的副本"重算 revision 并误判 BINDING_STALE。
+  const { score, relevance, coverage, engine, revision, exactMatch, ...content } = entry
   return digest(content).slice(0, 16)
 }
 
