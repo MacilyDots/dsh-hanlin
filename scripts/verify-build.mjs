@@ -6,7 +6,8 @@
 //
 // --self-test additionally proves the check is not vacuous: it copies one
 // build to a temp dir, flips one byte in the tarball while keeping the
-// manifest, and asserts that verification then fails.
+// manifest, and asserts that verification then fails. A failed self-test is a
+// verdict failure (exit 1), not a warning. The temp dir is always removed.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,7 +29,7 @@ function load(dir) {
   return { dir, manifest, tgz, tgzPath };
 }
 
-function diskProblems(side, errors) {
+function diskProblems(side) {
   const problems = [];
   if (!side.tgz) {
     problems.push(`${side.dir}: no .tgz found`);
@@ -50,8 +51,7 @@ const B = load(b);
 const problems = [];
 
 // 1. Each manifest must describe the bytes actually on disk.
-problems.push(...diskProblems(A, problems));
-problems.push(...diskProblems(B, problems));
+problems.push(...diskProblems(A), ...diskProblems(B));
 
 // 2. The two builds must describe the same package.
 if (A.manifest.package.name !== B.manifest.package.name || A.manifest.package.version !== B.manifest.package.version) {
@@ -82,31 +82,40 @@ const result = {
   b: { dir: B.dir, tgz: B.tgz, sha256: B.manifest.tarball.sha256, files: B.manifest.files.length, diskVerified: true },
   toolchain: { a: A.manifest.toolchain, b: B.manifest.toolchain },
   problems,
-  verdict: problems.length === 0 ? 'PASS' : 'FAIL',
+  verdict: 'PASS',
 };
 
+// 4. Negative self-test: a tampered copy must fail, and that must fail the run.
 if (selfTest) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wp02-verify-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wp03-verify-'));
   try {
     const copy = path.join(tmp, 'build');
     fs.mkdirSync(copy);
     fs.copyFileSync(path.join(A.dir, 'manifest.json'), path.join(copy, 'manifest.json'));
     fs.copyFileSync(A.tgzPath, path.join(copy, A.tgz));
-    const clean = diskProblems(load(copy), []);
+    const clean = diskProblems(load(copy));
     const buf = fs.readFileSync(path.join(copy, A.tgz));
     buf[buf.length - 1] = buf[buf.length - 1] ^ 0x01;
     fs.writeFileSync(path.join(copy, A.tgz), buf);
-    const tampered = diskProblems(load(copy), []);
+    const tampered = diskProblems(load(copy));
     result.selfTest = {
       unchangedCopy: clean.length === 0 ? 'PASS' : 'FAIL',
       flippedByte: tampered.length === 0 ? 'FAIL' : 'PASS',
       expectedFailure: tampered[0] ?? null,
-      tempDir: tmp,
+      tempDirCleaned: false,
     };
+    if (result.selfTest.unchangedCopy !== 'PASS' || result.selfTest.flippedByte !== 'PASS') {
+      problems.push('self-test failed: tamper detection did not behave as required');
+    }
   } catch (e) {
-    result.selfTest = { unchangedCopy: 'UNVERIFIED', flippedByte: 'UNVERIFIED', error: String(e) };
+    result.selfTest = { unchangedCopy: 'FAIL', flippedByte: 'FAIL', error: String(e) };
+    problems.push(`self-test errored: ${String(e)}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    result.selfTest.tempDirCleaned = !fs.existsSync(tmp);
   }
 }
 
+result.verdict = problems.length === 0 ? 'PASS' : 'FAIL';
 console.log(JSON.stringify(result, null, 2));
 process.exit(problems.length === 0 ? 0 : 1);
