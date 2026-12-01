@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0
+
+### 新增
+
+- **显式交接单**：旧会话导出、新会话装载五项任务信息（目标/约束/已完成/下一步/已知失败），连同来源引用一起承接。装载时与每次装配时都按当前授权、当前项目与来源修订重新校验；来源缺失、失效、被替代、未批准、跨项目、项目切换或项目无法确认时停止承接。
+- **物理清理 /purge**：只删除未锁定的 invalid/rchived 条目，走维护通道原子替换并保留审计；lowOnly 只清 mc-event 自动流水账。维护校验器恒创建，VPE 关闭时仍可用。
+- **修订抽屉**：可调整层级与类别；清理/删除使用组件内二次确认，确认态提供「取消」，切换筛选自动清空待确认状态。
+- 进程级外连守卫脚本（隔离实验用，非运行时功能）。
+
+### 变更
+
+- 普通修订沿用原 scope 与原层级；全局 M4 改为非 M4 时前后端一致拒绝（SCOPE_LAYER_CONFLICT）。
+
+### 安全
+
+- **AMC-HOST-P0-01（OPEN）**：原会话历史重发与压缩摘要残留仍未解决。宿主原样重发旧会话历史（含已写入的 AMC 注入块与交接单块），压缩摘要也会把此前注入内容带回后续请求。本版只保证「经当前授权的新装配」不再携带失效来源，不保证撤回已发送数据。
+
+### 兼容
+
+- Bridge Contract v1 未变；memory.json 结构未变，0.3.0 的数据可直接读取。
+
+
 All notable changes to `dsh-hanlin` are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.3.0] — 2026-12-01
