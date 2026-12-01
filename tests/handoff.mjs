@@ -83,4 +83,15 @@ assert.equal(unknown.dropped[0].reason, 'UNKNOWN_SLOT')
 // --- invalid payload ---
 assert.equal(validateHandoff(null, { resolveEntry: resolve, projectId: 'proj-a' }).code, 'INVALID_HANDOFF')
 
-console.log(JSON.stringify({ test: 'handoff', status: 'PASS', checks: 20 }))
+// --- 每轮重查：装载后来源失效，下一次装配必须丢弃该项 ---
+const laterExpired = entries.map((e) => e.id === 'e-con' ? { ...e, invalidAt: now - 1 } : e)
+const afterExpiry = validateHandoff(handoff, { resolveEntry: (id) => laterExpired.find((e) => e.id === id) ?? null, projectId: 'proj-a', now })
+assert.equal(afterExpiry.items.length, 4)
+assert.equal(afterExpiry.dropped[0].reason, 'NOT_ELIGIBLE')
+assert.ok(!afterExpiry.items.some((i) => i.key === 'constraint'), 'expired item leaves the next assembly')
+
+// --- 敏感形态正文不渲染（沿用 AMC 的 isSensitiveText） ---
+const withSecret = { ...handoff, items: [...handoff.items, { key: 'constraint', text: 'password: hunter2', source: { entryId: 'e-con' } }] }
+assert.doesNotMatch(renderHandoff(withSecret), /hunter2/)
+
+console.log(JSON.stringify({ test: 'handoff', status: 'PASS', checks: 24 }))

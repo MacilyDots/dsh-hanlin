@@ -10,7 +10,7 @@
 //   dropped, never silently carried.
 // - Items without a traceable source id are never carried.
 // - Raw evidence text is kept in the item so a later model can re-read it.
-import { eligible } from './amc-context.mjs'
+import { eligible, isSensitiveText } from './amc-context.mjs'
 import { revisionOf } from './bridge.mjs'
 
 export const HANDOFF_VERSION = 1
@@ -101,6 +101,8 @@ export function renderHandoff(handoff) {
   const project = handoff?.projectId ?? 'unknown'
   const lines = [`[HANLIN 交接单 v1 id=${id} owner=${owner} project=${project}]`]
   for (const item of handoff?.items ?? []) {
+    // 沿用 AMC 的敏感形态过滤：凭据形态的正文即使有来源也不进上下文。
+    if (isSensitiveText(item.text)) continue
     const src = item.source ?? {}
     const ref = `来源 ${src.entryId ?? '?'}${src.revision ? ` rev=${String(src.revision).slice(0, 8)}` : ''}${src.sessionId ? ` session=${src.sessionId}` : ''}`
     lines.push(`[交接 ${item.key}] ${item.text} (${ref})`)

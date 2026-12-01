@@ -112,14 +112,23 @@ export function apply(ctx, config = {}) {
   const scope = createProjectScope(Array.isArray(config.projectRoots) ? config.projectRoots : [])
   const vpeEnabled = config.vpe?.enabled === true
   const maintenanceTickets = new Set()
-  const maintenanceVerifier = vpeEnabled
-    ? (auth, operation) => {
-      if (!auth || auth.scope !== 'vpe-restore' || !maintenanceTickets.has(auth.id)) return { ok: false, code: 'INVALID_MAINTENANCE' }
+  // 维护通道：vpe 的 restore/import（scope=vpe-restore）与 UI 的物理清理（scope=purge）。
+  // 总是创建：清理失效流水账不依赖 VPE 是否启用。
+  const maintenanceVerifier = (auth, operation) => {
+    if (!auth || !maintenanceTickets.has(auth.id)) return { ok: false, code: 'INVALID_MAINTENANCE' }
+    if (!Number.isSafeInteger(auth.at) || Date.now() - auth.at > 60_000) return { ok: false, code: 'MAINTENANCE_EXPIRED' }
+    if (auth.scope === 'vpe-restore') {
       if (!['restore', 'import'].includes(operation)) return { ok: false, code: 'OPERATION_DENIED' }
-      if (!Number.isSafeInteger(auth.at) || Date.now() - auth.at > 60_000) return { ok: false, code: 'MAINTENANCE_EXPIRED' }
       return { ok: true }
     }
-    : null
+    if (auth.scope === 'purge') {
+      // purge 复用 restore 的原子替换路径。
+      if (operation !== 'restore') return { ok: false, code: 'OPERATION_DENIED' }
+      return { ok: true }
+    }
+    return { ok: false, code: 'INVALID_MAINTENANCE' }
+  }
+  const purgeMaintenanceGate = createWriteGate({ actor: 'user', confirmed: true, maintenance: true, source: 'dsh-hanlin-purge' })
   const store = openMemoryStore({
     file: path.join(dataDir, 'memory.json'),
     searchEngine: engine,
@@ -343,7 +352,21 @@ export function apply(ctx, config = {}) {
           const sid = assembleCtx?.agent?.session?.id ?? assembleCtx?.sessionId ?? assembleCtx?.session?.id
           if (!sid || !isAuthorized(sid)) return ''
           const loaded = handoffs.get(sid)
-          return loaded ? renderHandoff(loaded) : ''
+          if (!loaded) return ''
+          // 每轮装配都按当前授权与来源修订重查：装载后来源失效/被替代/权限变化，
+          // 该项立即停止进入新装配（历史里已写入的内容另按 OPEN 项处理）。
+          try {
+            const cwd = assembleCtx?.agent?.session?.header?.cwd ?? null
+            const project = cwd ? scope.projectIdFor(cwd) : null
+            const projectId = project?.ok ? project.projectId : loaded.projectId
+            const fresh = validateHandoff(loaded, {
+              resolveEntry: (entryId) => store.all().find((e) => e.id === entryId) ?? null,
+              projectId,
+              now: Date.now(),
+            })
+            if (!fresh.ok) return ''
+            return renderHandoff({ ...loaded, items: fresh.items })
+          } catch { return '' }
         } catch { return '' }
       },
     })
@@ -708,7 +731,14 @@ export function apply(ctx, config = {}) {
       if (disposed) return closed()
       const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
-      return store.supersede(id, { layer: 'M2', kind: 'Fact', ...input }, { gate, reason })
+      const target = store.all().find((e) => e.id === id)
+      if (!target) return { ok: false, code: 'NOT_FOUND' }
+      // global 只允许 M4（存储校验也是这条）；本轮抽屉没有范围控件，改层级必须显式拒绝。
+      if (target.scope === 'global' && target.layer === 'M4' && input.layer && input.layer !== 'M4') {
+        return { ok: false, code: 'SCOPE_LAYER_CONFLICT', message: '全局律令只能保持 M4；当前没有范围控件，不能改为其他层级' }
+      }
+      // 普通修订沿用原层级/范围；显式传入的 input 优先。
+      return store.supersede(id, { layer: target.layer, kind: target.kind ?? target.type, ...input }, { gate, reason })
     },
     reject(trusted = {}, id, reason) {
       if (disposed) return closed()
@@ -1147,6 +1177,37 @@ export function apply(ctx, config = {}) {
       return json({ ok: true, action, succeeded, failed, results })
     })
 
+
+    // 物理清理失效/归档条目（不再只是标记状态）。
+    // 安全边界：只删 invalid/archived 且未锁定；active/locked 一律拒绝，必须走 archive/invalidate。
+    // flowOnly=true 只清 amc-event 来源的自动流水账。
+    route('/purge', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      const flowOnly = body?.flowOnly === true
+      const ids = Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === 'string' && x) : []
+      if (!flowOnly && ids.length === 0) return json({ ok: false, error: '缺少 ids 或 flowOnly' }, 400)
+      const all = store.all()
+      const targetIds = new Set(ids)
+      const isFlow = (e) => String(e.source?.note ?? '').startsWith('amc-event:')
+      const deletable = (e) => !e.locked && ['invalid', 'archived'].includes(e.status)
+      const shouldRemove = (e) => (deletable(e) && (flowOnly ? isFlow(e) : targetIds.has(e.id)))
+      const removed = all.filter(shouldRemove)
+      if (removed.length === 0) {
+        return json({ ok: true, removed: 0, remaining: all.length, note: '没有符合条件的条目（需 invalid/archived 且未锁定）' })
+      }
+      const kept = all.filter((e) => !shouldRemove(e))
+      const ticket = { id: crypto.randomUUID(), at: Date.now(), scope: 'purge' }
+      maintenanceTickets.add(ticket.id)
+      try {
+        const r = store.replaceSnapshot({ version: 1, entries: kept }, { gate: purgeMaintenanceGate, maintenanceAuth: ticket })
+        if (!r?.ok) return fromStore(r)
+        return json({ ok: true, removed: removed.length, remaining: kept.length })
+      } finally {
+        maintenanceTickets.delete(ticket.id)
+      }
+    })
     route('/lock', ['POST'], async (request) => {
       const body = await readBody(request)
       const denied = requireConfirm(body)
