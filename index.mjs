@@ -189,28 +189,6 @@ export function apply(ctx, config = {}) {
       if (typeof amcCtx.effect === 'function') amcCtx.effect(() => dispose)
     })
 
-  // 显式交接单：其在旧会话导出、新会话装载。两条路径都按当时有效的授权判断；
-  // 装载时逐条重查来源，不可追溯或已不合格的字段不承接（见 core/handoff.mjs）。
-  const HANDOFF_DIR = path.join(dataDir, 'handoffs')
-  try { fs.mkdirSync(HANDOFF_DIR, { recursive: true }) } catch {}
-  const handoffs = new Map()
-  ctx.inject(['systemPrompt'], (handoffCtx) => {
-    const dispose = handoffCtx.systemPrompt.context({
-      name: 'hanlin:handoff',
-      order: 901,
-      interpolate: false,
-      text: (assembleCtx) => {
-        if (disposed) return ''
-        try {
-          const sid = assembleCtx?.sessionId ?? assembleCtx?.session?.id
-          if (!sid || !isAuthorized(sid)) return ''
-          const loaded = handoffs.get(sid)
-          return loaded ? renderHandoff(loaded) : ''
-        } catch { return '' }
-      },
-    })
-    if (typeof handoffCtx.effect === 'function') handoffCtx.effect(() => dispose)
-  })
     const capture = config.amc.capture?.enabled === true
       ? createEventCollector({ file: path.join(dataDir, 'amc-events.jsonl') })
       : null
@@ -347,6 +325,29 @@ export function apply(ctx, config = {}) {
     })
     disposers.push(() => { try { capture?.close() } catch {} })
   }
+
+  // 显式交接单：其在旧会话导出、新会话装载。两条路径都按当时有效的授权判断；
+  // 装载时逐条重查来源，不可追溯或已不合格的字段不承接（见 core/handoff.mjs）。
+  const HANDOFF_DIR = path.join(dataDir, 'handoffs')
+  try { fs.mkdirSync(HANDOFF_DIR, { recursive: true }) } catch {}
+  const handoffs = new Map()
+  ctx.inject(['systemPrompt'], (handoffCtx) => {
+    const dispose = handoffCtx.systemPrompt.context({
+      name: 'hanlin:handoff',
+      order: 901,
+      interpolate: false,
+      text: (assembleCtx) => {
+        if (disposed) return ''
+        try {
+          const sid = assembleCtx?.agent?.session?.id ?? assembleCtx?.sessionId ?? assembleCtx?.session?.id
+          if (!sid || !isAuthorized(sid)) return ''
+          const loaded = handoffs.get(sid)
+          return loaded ? renderHandoff(loaded) : ''
+        } catch { return '' }
+      },
+    })
+    if (typeof handoffCtx.effect === 'function') handoffCtx.effect(() => dispose)
+  })
 
   // 联合 VPE：默认关闭；与 AMC 共用 dataDir 与权限判定，不新增工具/路由。
   let vpe = null
