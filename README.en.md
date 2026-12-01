@@ -23,6 +23,20 @@ Long-running AI-assisted development and research hits four recurring problems w
 
 ---
 
+## What's new in v0.4.0
+
+### 1. Explicit handoff (cross-session continuation)
+- Users export five task items (objective, constraints, done, next, known failures) from an old session and load them into a new one, carried together with source references.
+- Sources are re-validated both on load and on every assembly against current authorization, project and revision; missing, invalidated, superseded, unapproved, cross-project, switched-project or unresolvable-project items stop being carried, and the plugin never falls back to the project recorded at load time.
+
+### 2. Physical purge and revision drawer
+- `POST /api/dsh-hanlin/purge` deletes only unlocked `invalid`/`archived` entries through the maintenance channel with an atomic replace and an audit trail; `flowOnly` clears only `amc-event` flow rows; it works with VPE disabled.
+- The revision drawer can change layer and kind; plain revisions keep the original `scope` and layer, and demoting a global M4 rule to a non-M4 layer is rejected by both UI and backend.
+- Purge/delete use in-app two-step confirmation with an explicit Cancel, and switching filters clears the pending state.
+
+### 3. Boundary
+- `AMC-HOST-P0-01` (OPEN): replayed old-session history and compaction-summary residue remain unsolved; the new-session continuation guarantee only covers assemblies under current authorization.
+
 ## What's new in v0.3.0
 
 ### 1. Automatic memory cycle (AMC, off by default)
