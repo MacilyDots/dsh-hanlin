@@ -1,6 +1,6 @@
 # dsh-hanlin v0.4.0-rc.2
 
-面向 DeepSeek Harness（DSH）的独立、人审权威记忆插件。本版是 v0.4.0 的候选包（rc.1），版本号与包元数据均已更新。
+面向 DeepSeek Harness（DSH）的独立、人审权威记忆插件。本版是 v0.4.0 的候选包（rc.2），版本号与包元数据均已更新。
 
 ## 本版变化
 
