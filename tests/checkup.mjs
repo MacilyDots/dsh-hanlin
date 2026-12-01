@@ -29,13 +29,13 @@ assert.deepEqual(report.candidateBacklog, [
   { id: 'g2', createdAt: 500, ageMs: 500, approval: 'Pending' },
   { id: 'd', createdAt: 800, ageMs: 200, approval: 'Rejected' },
 ])
-assert.deepEqual(report.potentialConflicts, [{ a: 'a', b: 'c' }, { a: 'b', b: 'c' }])
+assert.deepEqual(report.potentialConflicts, [])
 assert.deepEqual(report.stats, {
   total: 8, locked: 1,
   byStatus: { candidate: 3, active: 3, superseded: 0, archived: 2, invalid: 0 },
   byLayer: { M0: 0, M1: 1, M2: 4, M3: 1, M4: 2 },
 })
-assert.deepEqual(report.conflictScan, { totalPairs: 4, checkedPairs: 4, matchedPairs: 2, complete: true })
+assert.deepEqual(report.conflictScan, { totalPairs: 4, checkedPairs: 4, matchedPairs: 0, complete: true })
 assert.deepEqual(checkMemory({ all: () => entries.toReversed() }, {
   now: 1_000, isAllowed: (entry) => entry.id !== 'hidden',
 }), report)
@@ -49,6 +49,17 @@ assert.equal(checkMemory(store, {
     return true
   },
 }).stats.total, 8)
+// 同标题不同正文必须报冲突；不同标题不得被误计。
+const topicEntries = [
+  { id: 't1', layer: 'M2', type: 'Fact', status: 'active', lifecycle: 'Active', scope: 'project', projectId: 'p', title: 'Same topic', content: 'body one', createdAt: 1, validAt: 1, invalidAt: null, locked: false, approval: 'Approved' },
+  { id: 't2', layer: 'M2', type: 'Fact', status: 'active', lifecycle: 'Active', scope: 'project', projectId: 'p', title: 'Same topic', content: 'body two', createdAt: 2, validAt: 2, invalidAt: null, locked: false, approval: 'Approved' },
+  { id: 't3', layer: 'M2', type: 'Fact', status: 'active', lifecycle: 'Active', scope: 'project', projectId: 'p', title: 'Other topic', content: 'body two', createdAt: 3, validAt: 3, invalidAt: null, locked: false, approval: 'Approved' },
+]
+const topicReport = checkMemory({ all: () => topicEntries }, { now: 1_000, isAllowed: () => true })
+assert.deepEqual(topicReport.potentialConflicts, [{ a: 't1', b: 't2' }], '同标题不同正文必须报冲突')
+assert.equal(topicReport.conflictScan.matchedPairs, 1, '只有同标题的那一对被计入')
+assert.equal(topicReport.conflictScan.checkedPairs, 3, '三条同组条目的配对全部被检查')
+
 assert.equal(JSON.stringify(entries), before, 'checkup must not mutate store entries')
 assert.throws(() => checkMemory(store, { now: -1 }), /now/)
 

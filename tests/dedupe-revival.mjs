@@ -13,7 +13,12 @@ const unconfirmed = userGate({ projectId: 'p1', confirmed: false })
 const model = modelGate({ projectId: 'p1', sessionId: 's1' })
 let at = Date.UTC(2026, 0, 1)
 const clock = () => at
-let store = openMemoryStore({ file, gate: maintenanceGate(), now: clock })
+const maintenanceVerifier = (auth, operation) => {
+  if (!auth || auth.scope !== 'test-restore' || auth.id !== 'ticket-1') return { ok: false, code: 'INVALID_MAINTENANCE' }
+  if (!['restore', 'import'].includes(operation)) return { ok: false, code: 'OPERATION_DENIED' }
+  return { ok: true }
+}
+let store = openMemoryStore({ file, gate: maintenanceGate(), now: clock, maintenanceVerifier })
 let checks = 0
 const eq = (actual, expected, message) => { checks += 1; assert.equal(actual, expected, message) }
 const deep = (actual, expected, message) => { checks += 1; assert.deepEqual(actual, expected, message) }
@@ -97,7 +102,9 @@ try {
   const snapshot = { version: 1, entries: store.all().map((e) => e.id === refuted.entry.id
     ? { ...e, verification: 'Refuted', verified: 'disputed' } : e) }
   eq(store.replaceSnapshot(snapshot, { gate: user }).code, 'MAINTENANCE_REQUIRED', 'snapshot restore requires maintenance approval')
-  eq(store.replaceSnapshot(snapshot, { gate: maintenanceGate() }).ok, true, 'maintenance restore injects a refuted row')
+  eq(store.replaceSnapshot(snapshot, { gate: maintenanceGate() }).code, 'MAINTENANCE_REQUIRED', 'maintenance restore without a ticket is rejected')
+const restoreAuth = { scope: 'test-restore', id: 'ticket-1', at: 1 }
+eq(store.replaceSnapshot(snapshot, { gate: maintenanceGate(), maintenanceAuth: restoreAuth }).ok, true, 'maintenance restore injects a refuted row')
   eq(addModel('Deprecated cache policy allows stale credentials to remain indefinitely.', { kind: 'session_ref', sessionId: 's1', seq: 5 }).code, 'REVIVAL_BLOCKED', 'refuted content is not revived')
 
   const locked = addUser('Locked memory must remain untouched by deduplication writes.')
