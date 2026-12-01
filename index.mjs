@@ -20,7 +20,7 @@ import {
 } from './core/vpe-index.mjs'
 
 export const name = 'dsh-hanlin'
-export const version = '0.3.0-rc.1'
+export const version = '0.4.0-rc.1'
 export const inject = ['tools']
 
 const OUT_DEF = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
@@ -307,7 +307,7 @@ export function apply(ctx, config = {}) {
     }
     ctx.provide('hanlinAmc', {
       version: AMC_VERSION,
-      pluginVersion: '0.3.0-rc.1',
+      pluginVersion: '0.4.0-rc.1',
       status() {
         return disposed ? { ok: false, code: 'CLOSED' } : {
           ok: true, enabled: true, stats: amc.stats(),
@@ -358,7 +358,11 @@ export function apply(ctx, config = {}) {
           try {
             const cwd = assembleCtx?.agent?.session?.header?.cwd ?? null
             const project = cwd ? scope.projectIdFor(cwd) : null
-            const projectId = project?.ok ? project.projectId : loaded.projectId
+            // 项目必须从可信会话上下文解析到「已注册项目」。缺失、未注册（cwd: 派生）、
+            // 与装载时不一致，都视为当前项目无法确认：停止承接，绝不回退到 loaded.projectId。
+            const registered = project?.ok && typeof project.projectId === 'string' && !project.projectId.startsWith('cwd:')
+            const projectId = registered ? project.projectId : null
+            if (!projectId || projectId !== loaded.projectId) return ''
             const fresh = validateHandoff(loaded, {
               resolveEntry: (entryId) => store.all().find((e) => e.id === entryId) ?? null,
               projectId,
@@ -619,7 +623,7 @@ export function apply(ctx, config = {}) {
   })
   const service = {
     owner: 'hanlin',
-    version: '0.3.0-rc.1',
+    version: '0.4.0-rc.1',
     bridge,
     getRuleSnapshot(trusted = {}) {
       if (disposed) return closed()
