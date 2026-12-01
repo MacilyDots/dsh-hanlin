@@ -68,7 +68,7 @@ try {
       if (deps.includes('systemPrompt')) {
         fn({
           systemPrompt: {
-            context(def) { promptContextDef = def; return () => {} },
+            context(def) { if (def.name === 'hanlin:amc-memory' || promptContextDef === null) promptContextDef = def; return () => {} },
           },
           effect() {},
         })

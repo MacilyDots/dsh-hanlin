@@ -10,6 +10,7 @@ import {
 } from './core/index.mjs'
 import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
 import { createEventCollector } from './core/amc-events.mjs'
+import { buildHandoff, validateHandoff, renderHandoff } from './core/handoff.mjs'
 import { induceCandidates } from './core/amc-induction.mjs'
 import {
   openExperienceStore, rankWithG4, recordRetrieval, transitionTrial,
@@ -187,6 +188,29 @@ export function apply(ctx, config = {}) {
       })
       if (typeof amcCtx.effect === 'function') amcCtx.effect(() => dispose)
     })
+
+  // 显式交接单：其在旧会话导出、新会话装载。两条路径都按当时有效的授权判断；
+  // 装载时逐条重查来源，不可追溯或已不合格的字段不承接（见 core/handoff.mjs）。
+  const HANDOFF_DIR = path.join(dataDir, 'handoffs')
+  try { fs.mkdirSync(HANDOFF_DIR, { recursive: true }) } catch {}
+  const handoffs = new Map()
+  ctx.inject(['systemPrompt'], (handoffCtx) => {
+    const dispose = handoffCtx.systemPrompt.context({
+      name: 'hanlin:handoff',
+      order: 901,
+      interpolate: false,
+      text: (assembleCtx) => {
+        if (disposed) return ''
+        try {
+          const sid = assembleCtx?.sessionId ?? assembleCtx?.session?.id
+          if (!sid || !isAuthorized(sid)) return ''
+          const loaded = handoffs.get(sid)
+          return loaded ? renderHandoff(loaded) : ''
+        } catch { return '' }
+      },
+    })
+    if (typeof handoffCtx.effect === 'function') handoffCtx.effect(() => dispose)
+  })
     const capture = config.amc.capture?.enabled === true
       ? createEventCollector({ file: path.join(dataDir, 'amc-events.jsonl') })
       : null
@@ -726,6 +750,60 @@ export function apply(ctx, config = {}) {
       paused = false
       return { ok: true, paused: false }
     },
+    // 显式交接单：导出与装载都要求用户触发并重新校验授权。
+    exportHandoff(trusted = {}, { sessionId, items = null, projectId = null } = {}) {
+      if (disposed) return closed()
+      if (!(trusted?.actor === 'user' && trusted?.confirmed === true)) return { ok: false, code: 'UNAUTHORIZED' }
+      if (typeof sessionId !== 'string' || !sessionId) return { ok: false, code: 'INVALID_SESSION' }
+      if (!isAuthorized(sessionId)) return { ok: false, code: 'UNAUTHORIZED' }
+      const project = projectId ?? (() => {
+        try { return scope.projectIdFor(trusted.cwd ?? null) } catch { return { ok: false } }
+      })()
+      const resolvedProject = typeof project === 'string' ? project : (project?.ok ? project.projectId : null)
+      if (!resolvedProject) return { ok: false, code: 'NO_PROJECT' }
+      let candidates = currentView(store.all()).filter((e) => e.projectId === resolvedProject)
+      if (Array.isArray(items) && items.length) {
+        const wanted = new Set(items.map((i) => i?.entryId).filter(Boolean))
+        candidates = candidates.filter((e) => wanted.has(e.id))
+      }
+      const handoff = buildHandoff({ entries: candidates, projectId: resolvedProject, ownerSessionId: sessionId, now: Date.now() })
+      const file = path.join(HANDOFF_DIR, `${handoff.id}.json`)
+      fs.writeFileSync(file, JSON.stringify(handoff, null, 2) + '\n')
+      return { ok: true, handoff, path: file }
+    },
+    loadHandoff(trusted = {}, { sessionId, handoffId } = {}) {
+      if (disposed) return closed()
+      if (!(trusted?.actor === 'user' && trusted?.confirmed === true)) return { ok: false, code: 'UNAUTHORIZED' }
+      if (typeof sessionId !== 'string' || !sessionId) return { ok: false, code: 'INVALID_SESSION' }
+      if (!isAuthorized(sessionId)) return { ok: false, code: 'UNAUTHORIZED' }
+      if (typeof handoffId !== 'string' || !handoffId) return { ok: false, code: 'INVALID_HANDOFF' }
+      let handoff
+      try {
+        handoff = JSON.parse(fs.readFileSync(path.join(HANDOFF_DIR, `${handoffId}.json`), 'utf8'))
+      } catch { return { ok: false, code: 'HANDOFF_NOT_FOUND' } }
+      const project = (() => { try { return scope.projectIdFor(trusted.cwd ?? null) } catch { return { ok: false } } })()
+      const resolvedProject = project?.ok ? project.projectId : null
+      if (!resolvedProject) return { ok: false, code: 'NO_PROJECT' }
+      const validated = validateHandoff(handoff, {
+        resolveEntry: (id) => store.all().find((e) => e.id === id) ?? null,
+        projectId: resolvedProject,
+        now: Date.now(),
+      })
+      if (!validated.ok) return { ok: false, ...validated }
+      const loaded = { ...handoff, items: validated.items }
+      handoffs.set(sessionId, loaded)
+      return { ok: true, carried: validated.items.length, dropped: validated.dropped, handoff: loaded }
+    },
+    unloadHandoff(sessionId) {
+      if (disposed) return closed()
+      if (typeof sessionId === 'string') handoffs.delete(sessionId)
+      return { ok: true }
+    },
+    handoffStatus(sessionId) {
+      if (disposed) return closed()
+      const loaded = handoffs.get(sessionId)
+      return { ok: true, loaded: !!loaded, id: loaded?.id ?? null, items: loaded?.items?.length ?? 0 }
+    },
     isAuthorized(sessionId) { return !disposed && isAuthorized(sessionId) },
     writerInfo() { return disposed ? closed() : store.writerInfo() },
   }
@@ -1143,6 +1221,29 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
       return fromStore(service.archive(uiTrusted, body.id, body.reason))
+    })
+
+    route('/handoff/export', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
+      const trusted = { ...uiTrusted, cwd: typeof body?.cwd === 'string' ? body.cwd : null }
+      return json(service.exportHandoff(trusted, { sessionId, projectId: typeof body?.projectId === 'string' ? body.projectId : null }))
+    })
+
+    route('/handoff/load', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      const trusted = { ...uiTrusted, cwd: typeof body?.cwd === 'string' ? body.cwd : null }
+      return json(service.loadHandoff(trusted, { sessionId: body?.sessionId ?? '', handoffId: body?.handoffId ?? '' }))
+    })
+
+    route('/handoff/status', ['GET'], async (request) => {
+      const url = new URL(request.url ?? '/', 'http://localhost')
+      const sessionId = url.searchParams.get('sessionId') ?? ''
+      return json(service.handoffStatus(sessionId))
     })
   }
 
