@@ -15,7 +15,9 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { execSync } from 'node:child_process';
 
+const npmVersion = (() => { try { return execSync('npm --version', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return null } })();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
@@ -127,7 +129,7 @@ fs.writeFileSync(tgzPath, tgz);
 const manifest = {
   schemaVersion: 1,
   package: { name: pkg.name, version: pkg.version },
-  toolchain: { node: process.version, npm: process.env.npm_config_user_agent ?? null },
+  toolchain: { node: process.version, npm: npmVersion },
   rules: {
     fileSource: 'package.json files',
     lineEnding: 'text files normalized to LF at pack time',
