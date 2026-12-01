@@ -794,6 +794,12 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 取消待确认的物理删除：回到原入口，不发任何请求。
+      const cancelPurge = () => {
+        setPendingPurge(null)
+        setError('')
+      }
+
       const submitCreate = async (ev) => {
         ev.preventDefault()
         if (!createContent.trim()) { setError('记忆正文不能为空'); return }
@@ -970,7 +976,7 @@ window.__ModuleLoader__.load({
               key: t.id,
               type: 'button',
               className: `hl-tab${statusFilter === t.id ? ' on' : ''}`,
-              onClick: () => setStatusFilter(t.id),
+              onClick: () => { setStatusFilter(t.id); setPendingPurge(null); setError('') },
             }, t.label))),
           h('div', { className: 'hl-search-group' },
             h('input', {
@@ -1062,7 +1068,12 @@ window.__ModuleLoader__.load({
               className: 'hl-btn sm',
               disabled: busyId === '__purge__',
               onClick: () => runPurge(null, true, '清理全部自动流水账'),
-            }, busyId === '__purge__' ? '清理中...' : pendingPurge?.key === 'flow' ? '确认清理全部流水账' : '清理全部流水账'))) : null,
+            }, busyId === '__purge__' ? '清理中...' : pendingPurge?.key === 'flow' ? '确认清理全部流水账' : '清理全部流水账'),
+            pendingPurge?.key === 'flow' ? h('button', {
+              type: 'button',
+              className: 'hl-btn sm',
+              onClick: cancelPurge,
+            }, '取消') : null)) : null,
 
         error ? h('div', { className: 'hl-error', role: 'status' }, error) : null,
 
@@ -1260,7 +1271,12 @@ window.__ModuleLoader__.load({
                     className: 'hl-btn sm danger',
                     disabled: isBusy || busyId === '__purge__',
                     onClick: () => runPurge([r.id], false, '删除该条目'),
-                  }, pendingPurge?.key === r.id ? '确认删除' : '删除') : null)),
+                  }, pendingPurge?.key === r.id ? '确认删除' : '删除') : null,
+                  pendingPurge?.key === r.id ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm',
+                    onClick: cancelPurge,
+                  }, '取消') : null)),
 
               reviseTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
                 h('div', { className: 'hl-meta', style: { marginBottom: 4 } }, '修正会新建一条生效版本，旧版本保留在历史中。可同时调整层级与类别。'),
