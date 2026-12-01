@@ -713,6 +713,19 @@ export function apply(ctx, config = {}) {
       if (typeof sessionId === 'string' && sessionId) revoked.add(sessionId)
       return { ok: true }
     },
+    // 紧急暂停/恢复的服务入口：headless 宿主没有 connection/HTTP 层，
+    // 路由 /pause 与 /resume 不可达；把同一状态暴露成公开服务方法，
+    // 语义与路由完全一致（只影响自动采集与注入）。
+    pause() {
+      if (disposed) return closed()
+      paused = true
+      return { ok: true, paused: true, scope: 'capture-and-injection' }
+    },
+    resume() {
+      if (disposed) return closed()
+      paused = false
+      return { ok: true, paused: false }
+    },
     isAuthorized(sessionId) { return !disposed && isAuthorized(sessionId) },
     writerInfo() { return disposed ? closed() : store.writerInfo() },
   }
