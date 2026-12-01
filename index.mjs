@@ -332,6 +332,7 @@ export function apply(ctx, config = {}) {
   try { fs.mkdirSync(HANDOFF_DIR, { recursive: true }) } catch {}
   const handoffs = new Map()
   ctx.inject(['systemPrompt'], (handoffCtx) => {
+    if (!handoffCtx?.systemPrompt?.context) return
     const dispose = handoffCtx.systemPrompt.context({
       name: 'hanlin:handoff',
       order: 901,
