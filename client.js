@@ -555,6 +555,10 @@ window.__ModuleLoader__.load({
       const [reviseTarget, setReviseTarget] = React.useState(null)
       const [reviseContent, setReviseContent] = React.useState('')
       const [reviseReason, setReviseReason] = React.useState('')
+      const [reviseLayer, setReviseLayer] = React.useState('M2')
+      const [reviseKind, setReviseKind] = React.useState('Fact')
+      // 二次确认用组件内状态，不用原生 confirm（本仓 UI 约定）
+      const [pendingPurge, setPendingPurge] = React.useState(null)
       const [restoreTarget, setRestoreTarget] = React.useState(null)
       const [restoreReason, setRestoreReason] = React.useState('')
       const [editTarget, setEditTarget] = React.useState(null)
@@ -760,6 +764,36 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 物理清理：只对失效/归档条目生效，且必须二次确认。
+      // flow=true 时只清 amc-event 自动流水账；否则清勾选的 id。
+      const runPurge = async (ids, flow, label) => {
+        if (!flow && (!Array.isArray(ids) || ids.length === 0)) return
+        const key = flow ? 'flow' : ids.join(',')
+        // 第一次点击只武装确认；第二次点击同一入口才执行（不用原生 confirm）。
+        if (!pendingPurge || pendingPurge.key !== key) {
+          setPendingPurge({ key, ids, flow, label })
+          setError(`再次点击「${label}」确认：将物理删除${flow ? '所有自动流水账失效条目' : `${ids.length} 条选中条目`}，删除后只能从审计追溯，不可恢复。`)
+          return
+        }
+        setPendingPurge(null)
+        setBatchMenuOpen(false)
+        setBusyId('__purge__')
+        setError('')
+        try {
+          const res = await api('/purge', {
+            method: 'POST',
+            body: JSON.stringify(flow ? { flowOnly: true, confirm: true } : { ids, confirm: true }),
+          })
+          setError(`清理完成：删除 ${res.removed ?? 0} 条，剩余 ${res.remaining ?? '?'} 条`)
+          setSelectedIds({})
+          await load()
+        } catch (e) {
+          setError(String(e?.message ?? e))
+        } finally {
+          setBusyId(null)
+        }
+      }
+
       const submitCreate = async (ev) => {
         ev.preventDefault()
         if (!createContent.trim()) { setError('记忆正文不能为空'); return }
@@ -791,10 +825,14 @@ window.__ModuleLoader__.load({
 
       const submitRevise = async (entry) => {
         if (!reviseContent.trim()) { setError('修正后的内容不能为空'); return }
+        if (entry.scope === 'global' && reviseLayer !== 'M4') {
+          setError('全局律令只能保持 M4；当前抽屉没有范围控件，不能改为其他层级')
+          return
+        }
         await runAction(entry.id, '/supersede', {
           id: entry.id,
-          layer: entry.layer,
-          kind: entry.kind ?? entry.type,
+          layer: reviseLayer,
+          kind: reviseLayer === 'M4' ? 'Rule' : reviseKind,
           title: entry.title,
           projectId: entry.projectId,
           scope: entry.scope,
@@ -1003,18 +1041,28 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 className: 'hl-btn primary sm',
-                disabled: chosenIds.length === 0 || busyId === '__batch__',
+                disabled: chosenIds.length === 0 || busyId === '__batch__' || busyId === '__purge__',
                 'aria-haspopup': 'menu',
                 'aria-expanded': batchMenuOpen ? 'true' : 'false',
                 onClick: () => setBatchMenuOpen((v) => !v),
               }, busyId === '__batch__' ? '处理中...' : `批量处理 (${chosenIds.length})`),
-              batchMenuOpen && chosenIds.length > 0 && busyId !== '__batch__'
+              batchMenuOpen && chosenIds.length > 0 && busyId !== '__batch__' && busyId !== '__purge__'
                 ? h('div', { className: 'hl-batch-menu', role: 'menu' },
                   h('button', { type: 'button', role: 'menuitem', onClick: () => runBatch('verify') }, '确认生效'),
                   h('button', { type: 'button', role: 'menuitem', className: 'danger', onClick: () => runBatch('reject') }, '拒绝'),
                   h('button', { type: 'button', role: 'menuitem', onClick: () => runBatch('archive') }, '归档'),
-                  h('div', { className: 'hl-batch-hint' }, '拒绝/归档只对候选有效'))
+                  h('div', { className: 'hl-batch-hint' }, '拒绝/归档只对候选有效；删除见失效/归档页'))
                 : null))) : null,
+
+        (statusFilter === 'invalid' || statusFilter === 'archived' || statusFilter === 'all') ? h('div', { className: 'hl-batch-bar', style: { marginTop: 6 } },
+          h('span', { className: 'hl-note' }, '失效/归档条目可物理清理（仅未锁定的 invalid/archived）'),
+          h('div', { className: 'hl-actions' },
+            h('button', {
+              type: 'button',
+              className: 'hl-btn sm',
+              disabled: busyId === '__purge__',
+              onClick: () => runPurge(null, true, '清理全部自动流水账'),
+            }, busyId === '__purge__' ? '清理中...' : pendingPurge?.key === 'flow' ? '确认清理全部流水账' : '清理全部流水账'))) : null,
 
         error ? h('div', { className: 'hl-error', role: 'status' }, error) : null,
 
@@ -1176,6 +1224,8 @@ window.__ModuleLoader__.load({
                         setReviseTarget(r.id)
                         setReviseContent(r.content || '')
                         setReviseReason('')
+                        setReviseLayer(r.layer || 'M2')
+                        setReviseKind(r.kind ?? r.type ?? 'Fact')
                       }
                     },
                   }, reviseTarget === r.id ? '取消修正' : '修正') : null,
@@ -1204,9 +1254,33 @@ window.__ModuleLoader__.load({
                         setRestoreReason('')
                       }
                     },
-                  }, restoreTarget === r.id ? '取消恢复' : '提议恢复') : null)),
+                  }, restoreTarget === r.id ? '取消恢复' : '提议恢复') : null,
+                  ['archived', 'invalid'].includes(r.status) && !r.locked ? h('button', {
+                    type: 'button',
+                    className: 'hl-btn sm danger',
+                    disabled: isBusy || busyId === '__purge__',
+                    onClick: () => runPurge([r.id], false, '删除该条目'),
+                  }, pendingPurge?.key === r.id ? '确认删除' : '删除') : null)),
 
               reviseTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
+                h('div', { className: 'hl-meta', style: { marginBottom: 4 } }, '修正会新建一条生效版本，旧版本保留在历史中。可同时调整层级与类别。'),
+                h('div', { className: 'hl-actions', style: { marginBottom: 6 } },
+                  h('select', {
+                    className: 'hl-select',
+                    value: reviseLayer,
+                    onChange: (e) => {
+                      const next = e.target.value
+                      setReviseLayer(next)
+                      if (next === 'M4') setReviseKind('Rule')
+                      else if (reviseKind === 'Rule') setReviseKind('Fact')
+                    },
+                  }, ['M0', 'M1', 'M2', 'M3', 'M4'].map((x) => h('option', { key: x, value: x }, x + ' ' + (LAYER_LABELS[x] || '')))),
+                  h('select', {
+                    className: 'hl-select',
+                    value: reviseKind,
+                    onChange: (e) => setReviseKind(e.target.value),
+                    disabled: reviseLayer === 'M4',
+                  }, (reviseLayer === 'M4' ? ['Rule'] : ['Fact', 'Claim', 'Hypothesis', 'Decision']).map((x) => h('option', { key: x, value: x }, KIND_LABELS[x] || x)))),
                 h('textarea', {
                   className: 'hl-textarea',
                   value: reviseContent,
