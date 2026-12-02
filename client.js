@@ -1029,9 +1029,10 @@ window.__ModuleLoader__.load({
             ? '读取中…'
             : [
               `AMC: ${diag.amc?.ok ? `assemblies=${diag.amc.assemblies} cacheHits=${diag.amc.cacheHits} cacheMisses=${diag.amc.cacheMisses} budgetBlocked=${diag.amc.budgetBlocked} paused=${diag.amc.paused}` : (diag.amc?.code ?? '不可用')}`,
+              diag.amc?.revocationContract?.notice ? `撤权边界: ${diag.amc.revocationContract.notice}` : null,
               `VPE: ${diag.vpe?.ok ? `available=${diag.vpe.available} recovery=${diag.vpe.recovery?.state ?? '?'} rows=${JSON.stringify(diag.vpe.experience?.counts ?? {})} reason=${diag.vpe.reason ?? 'ok'}` : (diag.vpe?.code ?? '不可用')}`,
               `体检: ${diag.checkup?.ok ? `条目=${JSON.stringify(diag.checkup.stats?.counts ?? {})} 冲突对=${diag.checkup.conflictScan?.matchedPairs ?? 0} 重复组=${(diag.checkup.duplicates ?? []).length} 已过期=${(diag.checkup.expiredCandidates ?? []).length} 候选积压=${(diag.checkup.candidateBacklog ?? []).length}` : (diag.checkup?.code ?? '不可用')}`,
-            ].join('\n'))
+            ].filter(Boolean).join('\n'))
           : null,
 
         candidateRows.length > 0 ? h('div', { className: 'hl-batch-bar' },

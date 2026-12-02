@@ -150,6 +150,7 @@ export function acquireWriterLock({ file, fsImpl = fs, attempts = 8, intervalMs 
           const stale = `${claimDir}.stale.${crypto.randomUUID()}`
           try {
             fsImpl.renameSync(claimDir, stale)
+            try { fsImpl.rmSync(stale, { recursive: true, force: true }) } catch {}
             fsImpl.mkdirSync(claimDir)
             const fd = fsImpl.openSync(claimPath, 'wx', 0o600)
             try { fsImpl.writeFileSync(fd, JSON.stringify({ token, pid: process.pid, hostname }), 'utf8') } finally { fsImpl.closeSync(fd) }
@@ -164,7 +165,10 @@ export function acquireWriterLock({ file, fsImpl = fs, attempts = 8, intervalMs 
           const again = readJson(lockPath, fsImpl)
           if (again && again.token === cur.token && again.pid === cur.pid) {
             const stale = `${lockPath}.stale.${crypto.randomUUID()}`
-            try { fsImpl.renameSync(lockPath, stale) } catch (renameError) {
+            try {
+              fsImpl.renameSync(lockPath, stale)
+              try { fsImpl.unlinkSync(stale) } catch {}
+            } catch (renameError) {
               if (!['ENOENT', 'EEXIST'].includes(renameError?.code)) throw renameError
             }
           }

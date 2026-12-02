@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { writeFileAtomicSync } from './atomic-write.mjs'
 import { validateEntry } from './memory-model.mjs'
 import {
   SNAPSHOT_SCHEMA, EXPERIENCE_SCHEMA, EXPERIENCE_VERSION,
@@ -112,17 +113,12 @@ export function readRecoveryState({ targetDir, fsImpl = fs } = {}) {
 function writeRecoveryState({ targetDir, state, detail = {}, fsImpl = fs }) {
   const payload = { schema: 'vpe-recovery-v1', state, at: Date.now(), ...detail }
   const target = recoveryStatePath(targetDir)
-  const tmp = `${target}.${crypto.randomUUID()}.tmp`
-  fsImpl.mkdirSync(path.dirname(target), { recursive: true })
-  fsImpl.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
-  fsImpl.renameSync(tmp, target)
+  writeFileAtomicSync(target, `${JSON.stringify(payload, null, 2)}\n`, { fsImpl, mode: 0o600 })
   return payload
 }
 
 function atomicWrite(file, text, fsImpl) {
-  const tmp = `${file}.${crypto.randomUUID()}.tmp`
-  fsImpl.writeFileSync(tmp, text, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
-  fsImpl.renameSync(tmp, file)
+  writeFileAtomicSync(file, text, { fsImpl, mode: 0o600 })
 }
 
 /** 一致性快照：先复制字节，再按复制结果生成清单。写者静默由调用方持锁保证。 */

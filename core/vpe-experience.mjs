@@ -4,6 +4,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { acquireWriterLock } from './file-lock.mjs'
+import { writeFileAtomicSync } from './atomic-write.mjs'
 import { createWriteGate } from './policy.mjs'
 import { effectiveAt } from './memory-model.mjs'
 import {
@@ -81,16 +82,14 @@ export function openExperienceStore({
       schema: EXPERIENCE_SCHEMA, version: EXPERIENCE_VERSION,
       epoch: lock.epoch + 1, rows: nextRows, audit: nextAudit,
     }, null, 2)
-    const tmp = `${target}.${crypto.randomUUID()}.tmp`
     try {
-      fsImpl.mkdirSync(dir, { recursive: true })
-      const fd = fsImpl.openSync(tmp, 'wx', 0o600)
-      try {
-        fsImpl.writeFileSync(fd, payload, 'utf8')
-        if (typeof fsImpl.fsyncSync === 'function') fsImpl.fsyncSync(fd)
-      } finally { fsImpl.closeSync(fd) }
-      lock.assert()
-      fsImpl.renameSync(tmp, target)
+      writeFileAtomicSync(target, payload, {
+        fsImpl,
+        mode: 0o600,
+        fsync: true,
+        beforeRename: () => lock.assert(),
+        cleanupOnError: false,
+      })
       data.epoch = lock.epoch + 1
       data.rows = nextRows
       data.audit = nextAudit

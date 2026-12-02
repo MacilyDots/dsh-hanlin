@@ -10,6 +10,7 @@ import {
 } from './core/index.mjs'
 import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
 import { createEventCollector } from './core/amc-events.mjs'
+import { writeFileAtomicSync } from './core/atomic-write.mjs'
 import { buildHandoff, validateHandoff, renderHandoff } from './core/handoff.mjs'
 import { induceCandidates } from './core/amc-induction.mjs'
 import {
@@ -25,6 +26,14 @@ export const inject = ['tools']
 
 const OUT_DEF = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 const MAX_RESULTS = 10
+const REVOCATION_CONTRACT = Object.freeze({
+  stopNewInjection: true,
+  declareOldInvalid: true,
+  removeFromFutureRequests: false,
+  historyMayRemain: true,
+  providerRetraction: 'NOT_POSSIBLE',
+  notice: '停止新增注入；历史内容可能仍保留在会话并进入后续请求；本地撤权不能收回已发送给模型服务商的数据。',
+})
 
 export function suggestClassification(entry = {}) {
   const text = `${entry.title ?? ''} ${entry.content ?? ''}`
@@ -135,7 +144,19 @@ export function apply(ctx, config = {}) {
     gate: userGate({ source: 'dsh-hanlin-instance' }),
     maintenanceVerifier,
   })
-  const revoked = new Set()
+  const revokedFile = path.join(dataDir, 'revoked-sessions.json')
+  const revoked = (() => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(revokedFile, 'utf8'))
+      const list = Array.isArray(parsed?.sessions) ? parsed.sessions.filter((s) => typeof s === 'string' && s) : []
+      return new Set(list)
+    } catch {
+      return new Set()
+    }
+  })()
+  const persistRevoked = () => {
+    writeFileAtomicSync(revokedFile, `${JSON.stringify({ version: 1, sessions: [...revoked] }, null, 2)}\n`, { mode: 0o600 })
+  }
   // LIFECYCLE: disposal is a hard fence. Tools and service reads must not use the
   // closed store after the host unloads this plugin; late callbacks return CLOSED.
   let disposed = false
@@ -163,13 +184,15 @@ export function apply(ctx, config = {}) {
   // 授权统一走主插件 isAuthorized；缺失或异常一律 fail-closed。
   let amc = null
   if (config.amc?.enabled === true) {
+    const amcDebug = config.amc.debug === true || config.amc.debugQuery === true
     amc = createAmcController({
       store,
       config: {
         ...config.amc,
+        debug: amcDebug,
         projectIdFor: (cwd) => scope.projectIdFor(cwd),
         ledgerKey: dataDir,
-        ...(config.amc.debug === true ? { debugLogPath: `${dataDir}/amc-debug.jsonl` } : { debugLogPath: undefined }),
+        ...(amcDebug ? { debugLogPath: `${dataDir}/amc-debug.jsonl` } : { debugLogPath: undefined }),
       },
       authorize: (sessionId) => {
         try {
@@ -313,14 +336,7 @@ export function apply(ctx, config = {}) {
           ok: true, enabled: true, stats: amc.stats(),
           capture: capture ? capture.stats() : null,
           induction: config.amc.induction?.enabled === true,
-          revocationContract: {
-            stopNewInjection: true,
-            declareOldInvalid: true,
-            removeFromFutureRequests: false,
-            historyMayRemain: true,
-            providerRetraction: 'NOT_POSSIBLE',
-            notice: '停止新增注入；历史内容可能仍保留在会话并进入后续请求；本地撤权不能收回已发送给模型服务商的数据。',
-          },
+          revocationContract: REVOCATION_CONTRACT,
         }
       },
       revoke(sessionId) { return amc.revoke(sessionId) },
@@ -770,8 +786,13 @@ export function apply(ctx, config = {}) {
     },
     revoke(sessionId) {
       if (disposed) return closed()
-      if (typeof sessionId === 'string' && sessionId) revoked.add(sessionId)
-      return { ok: true }
+      if (typeof sessionId !== 'string' || !sessionId.trim()) return { ok: false, code: 'INVALID_SESSION' }
+      const sid = sessionId.trim()
+      revoked.add(sid)
+      handoffs.delete(sid)
+      amc?.revoke(sid)
+      persistRevoked()
+      return { ok: true, sessionId: sid, persisted: true, revocationContract: REVOCATION_CONTRACT }
     },
     // 紧急暂停/恢复的服务入口：headless 宿主没有 connection/HTTP 层，
     // 路由 /pause 与 /resume 不可达；把同一状态暴露成公开服务方法，
@@ -804,7 +825,7 @@ export function apply(ctx, config = {}) {
       }
       const handoff = buildHandoff({ entries: candidates, projectId: resolvedProject, ownerSessionId: sessionId, now: Date.now() })
       const file = path.join(HANDOFF_DIR, `${handoff.id}.json`)
-      fs.writeFileSync(file, JSON.stringify(handoff, null, 2) + '\n')
+      writeFileAtomicSync(file, JSON.stringify(handoff, null, 2) + '\n', { mode: 0o600 })
       return { ok: true, handoff, path: file }
     },
     loadHandoff(trusted = {}, { sessionId, handoffId } = {}) {
@@ -1247,8 +1268,18 @@ export function apply(ctx, config = {}) {
 
     // 把只读诊断与紧急开关暴露给本机 UI。
     route('/amc-status', ['GET'], async () => json(
-      amc ? { ok: true, paused, ...amc.stats() } : { ok: false, code: 'AMC_DISABLED', paused },
+      amc
+        ? { ok: true, paused, ...amc.stats(), revocationContract: REVOCATION_CONTRACT }
+        : { ok: false, code: 'AMC_DISABLED', paused, revocationContract: REVOCATION_CONTRACT },
     ))
+    route('/revoke', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
+      if (!sessionId) return json({ ok: false, code: 'INVALID_SESSION', error: '缺少 sessionId' }, 400)
+      return json(service.revoke(sessionId))
+    })
     route('/vpe-status', ['GET'], async () => json(
       vpe ? { ok: true, ...vpe.status() } : { ok: false, code: 'VPE_DISABLED' },
     ))

@@ -8,6 +8,7 @@ import {
   layerAllowsType, MEMORY_LAYERS, MEMORY_KINDS,
 } from './memory-model.mjs'
 import { acquireWriterLock, canonicalKey } from './file-lock.mjs'
+import { writeFileAtomicSync } from './atomic-write.mjs'
 import { buildSearchIndex } from './retrieval.mjs'
 import { createWriteGate, ACTOR_RANK } from './policy.mjs'
 
@@ -107,16 +108,14 @@ export function openMemoryStore({
 
   function writePayload(nextEntries, nextAudit) {
     const payload = JSON.stringify({ version: MEMORY_VERSION, epoch: lock.epoch, entries: nextEntries, audit: nextAudit }, null, 2)
-    const tmp = `${target}.${crypto.randomUUID()}.tmp`
     try {
-      fsImpl.mkdirSync(dir, { recursive: true })
-      const fd = fsImpl.openSync(tmp, 'wx', 0o600)
-      try {
-        fsImpl.writeFileSync(fd, payload, 'utf8')
-        if (typeof fsImpl.fsyncSync === 'function') fsImpl.fsyncSync(fd)
-      } finally { fsImpl.closeSync(fd) }
-      lock.assert()
-      fsImpl.renameSync(tmp, target)
+      writeFileAtomicSync(target, payload, {
+        fsImpl,
+        mode: 0o600,
+        fsync: true,
+        beforeRename: () => lock.assert(),
+        cleanupOnError: false,
+      })
     } catch (e) {
       halted = String(e?.message ?? e).slice(0, 200)
       throw new Error('记忆库写入失败，已暂停；临时文件已保留，需人工核对', { cause: e })

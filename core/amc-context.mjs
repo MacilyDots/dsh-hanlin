@@ -4,7 +4,7 @@ import { appendFileSync, statSync } from 'node:fs'
 import { currentView, effectiveAt, isConflict } from './memory-model.mjs'
 import { searchEntries } from './memory-model.mjs'
 import { buildSearchIndex } from './retrieval.mjs'
-import { compileContext, estimateTokens, neutralizeInstructionLike } from './context-compiler.mjs'
+import { estimateTokens, neutralizeInstructionLike } from './context-compiler.mjs'
 import { revisionOf } from './bridge.mjs'
 import { contentHash } from './rules.mjs'
 

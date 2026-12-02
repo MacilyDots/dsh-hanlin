@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { writeFileAtomicSync } from './atomic-write.mjs'
 
 const sha = (v) => crypto.createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex')
 const ALLOWED = new Set(['tool/call', 'tool/result', 'tool/error', 'compaction/start', 'compaction/end', 'turn/end'])
@@ -85,9 +86,7 @@ export function createEventCollector({ file, fsImpl = fs, now = Date.now, maxEve
     while (Buffer.byteLength(text, 'utf8') > MAX_BYTES && rows.length > 1) {
       rows.shift(); text = rows.map((r) => JSON.stringify(r)).join('\n') + '\n'
     }
-    const tmp = `${file}.${crypto.randomUUID()}.tmp`
-    fsImpl.writeFileSync(tmp, text, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
-    fsImpl.renameSync(tmp, file)
+    writeFileAtomicSync(file, text, { fsImpl, mode: 0o600 })
     return { ok: true, event: row }
   }
 
