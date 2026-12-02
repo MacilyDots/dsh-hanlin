@@ -592,7 +592,9 @@ export function apply(ctx, config = {}) {
         if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
         const entry = store.all().find((e) => e.id === input.entryId)
         if (!entry) return { ok: false, code: 'NOT_FOUND' }
-        return recordRetrieval({ store: experienceStore, entry, ...input, ctx, gate: vpeGate })
+        // 期望绑定取自可信配置；调用方自报只在配置缺失时兜底，且同样会冻结进试用记录。
+        const validator = config.vpe?.expectedValidator ?? input.validator
+        return recordRetrieval({ store: experienceStore, entry, ...input, validator, ctx, gate: vpeGate })
       },
       transitionTrial(trusted = {}, input = {}) {
         if (disposed) return closed()

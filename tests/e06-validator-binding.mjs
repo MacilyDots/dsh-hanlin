@@ -1,0 +1,223 @@
+// E06 T6 修复回归：试用级验证器绑定
+//
+// 覆盖：匹配通过、三元组逐字段不匹配、缺失绑定、回执与推进参数不一致、
+//       重试不能改绑，以及 recordRetrieval → 晋升的完整正例链路。
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { openExperienceStore } from '../core/vpe-experience.mjs'
+import { assessVerified, recordRetrieval } from '../core/vpe-trial.mjs'
+import { adjudicate } from '../core/vpe-receipts.mjs'
+import { bindingOf } from '../core/vpe-common.mjs'
+import { userGate } from '../core/policy.mjs'
+
+const GATE = userGate({ source: 'e06-regression' })
+const CTX = {
+  actor: 'user', confirmed: true, sessionId: 's-e06', seq: 5,
+  visibleProjects: ['proj-e06'], projectId: 'proj-e06', global: false,
+}
+const CFG = 'c'.repeat(64)
+const tri = (id = 'val-e06', version = '1', hash = CFG, result = 'pass') => ({
+  validatorId: id, validatorVersion: version, validatorConfigHash: hash, result,
+})
+const results = {}
+const dirs = []
+
+function fresh() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e06-bind-'))
+  dirs.push(dir)
+  return openExperienceStore({ file: path.join(dir, 'experience.json'), gate: GATE })
+}
+
+function makeEntry(id) {
+  const now = Date.now()
+  return {
+    id, logicalId: id, version: 1,
+    layer: 'M3', kind: 'Decision', type: 'Decision', scope: 'project', projectId: 'proj-e06',
+    status: 'active', lifecycle: 'Active', verification: 'Verified', verified: 'verified',
+    approval: 'Approved', approvedBy: 'user', locked: false,
+    validAt: now - 60_000, invalidAt: null, archivedAt: null,
+    createdAt: now - 60_000, updatedAt: now - 60_000, expiredAt: null,
+    title: `exp ${id}`, content: `procedure ${id}`, supersedes: null, supersededBy: null,
+  }
+}
+
+// 构造 store + 可裁决的 trial
+function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBinding = true } = {}) {
+  const store = fresh()
+  const entry = makeEntry('mem-e06-bind')
+  const added = store.addExperience({ entry }, { gate: GATE })
+  if (!added.ok) throw new Error('addExperience failed: ' + added.code)
+  const claim = { claimId: 'claim-bind', taskId: 'task-bind', executionId: 'run-bind', environment: 'local-sandbox', conditions: ['baseline'] }
+  store.addRow({
+    id: 'receipt-bind', type: 'receipt', claimId: claim.claimId,
+    taskId: claim.taskId, executionId: claim.executionId, environment: claim.environment,
+    conditions: [...claim.conditions], grade: 'G3-O', requestedGrade: 'G3-O',
+    result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+    validator: receiptValidator ? {
+      validatorId: receiptValidator.validatorId,
+      validatorVersion: receiptValidator.validatorVersion,
+      validatorConfigHash: receiptValidator.validatorConfigHash,
+    } : null,
+    validatorResult: 'pass', attestor: null, downgrade: null,
+    actor: 'user', sessionId: 's-e06', seq: 5,
+    projectId: 'proj-e06', visibleProjects: ['proj-e06'], submittedAt: Date.now(),
+  }, { gate: GATE })
+  const binding = bindingOf(entry)
+  const current = {
+    id: 'trial-bind', type: 'trial', state: 'outcome_recorded',
+    taskId: claim.taskId, runId: claim.executionId, environment: claim.environment,
+    experienceId: added.row.id, entryId: entry.id,
+    experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
+    claim, outcome: 'success', taskOutcome: 'success',
+    ...(withBinding ? { validatorBinding: bindingValidator } : {}),
+    authorized: { sessionId: 's-e06', seq: 5, visibleProjects: ['proj-e06'] },
+  }
+  return { store, current, claim }
+}
+
+try {
+  // V1 匹配通过
+  {
+    const { store, current } = scenario()
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V1_matching_promotes = { pass: r.ok === true, code: r.ok ? 'OK' : r.code, verdict: r.verdict?.verdict }
+    store.close()
+  }
+
+  // V2 三元组逐字段不匹配
+  const mismatches = [
+    ['V2a_id', tri('val-OTHER', '1', CFG)],
+    ['V2b_version', tri('val-e06', '2', CFG)],
+    ['V2c_config_hash', tri('val-e06', '1', 'd'.repeat(64))],
+  ]
+  for (const [name, bound] of mismatches) {
+    const { store, current } = scenario({ bindingValidator: bound })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results[name] = { pass: r.ok === false && r.code === 'VALIDATOR_CHANGED', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V3 缺失绑定
+  {
+    const { store, current } = scenario({ withBinding: false })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V3_missing_binding = { pass: r.ok === false && r.code === 'VALIDATOR_BINDING_MISSING', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V4 回执与推进参数不一致：回执是 val-e06，推进参数自报 val-OTHER
+  {
+    const { store, current } = scenario()
+    const r = assessVerified({ store, current, ctx: CTX, validator: tri('val-OTHER', '1', CFG) })
+    results.V4_progress_arg_mismatch = { pass: r.ok === false && r.code === 'VALIDATOR_CHANGED', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V4b 推进参数与绑定一致时仍通过
+  {
+    const { store, current } = scenario()
+    const r = assessVerified({ store, current, ctx: CTX, validator: tri() })
+    results.V4b_progress_arg_matching = { pass: r.ok === true, code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V5 重试不能改绑：同一 trial 二次登记传不同验证器，返回的仍是首次绑定
+  {
+    const store = fresh()
+    const entry = makeEntry('mem-e06-retry')
+    const added = store.addExperience({ entry }, { gate: GATE })
+    const claim = { claimId: 'claim-retry', taskId: 'task-retry', executionId: 'run-retry', environment: 'local-sandbox', conditions: ['baseline'] }
+    const first = recordRetrieval({
+      store, entry, taskId: claim.taskId, runId: claim.executionId, environment: claim.environment,
+      claim, validator: tri('val-e06', '1', CFG), ctx: CTX, gate: GATE,
+    })
+    const second = recordRetrieval({
+      store, entry, taskId: claim.taskId, runId: claim.executionId, environment: claim.environment,
+      claim, validator: tri('val-NEW', '9', 'e'.repeat(64)), ctx: CTX, gate: GATE,
+    })
+    const boundFirst = first.ok ? first.row.validatorBinding : null
+    const boundSecond = second.ok ? second.row.validatorBinding : null
+    results.V5_retry_cannot_rebind = {
+      pass: first.ok === true && second.ok === true && second.duplicate === true
+        && boundFirst?.validatorId === 'val-e06' && boundSecond?.validatorId === 'val-e06'
+        && boundFirst?.validatorVersion === boundSecond?.validatorVersion
+        && boundFirst?.validatorConfigHash === boundSecond?.validatorConfigHash,
+      firstBinding: boundFirst, secondBinding: boundSecond, duplicate: second.duplicate,
+    }
+    store.close()
+  }
+
+  // V6 完整正例链路：登记时绑定 → 回执 → 晋升通过
+  {
+    const store = fresh()
+    const entry = makeEntry('mem-e06-full')
+    const added = store.addExperience({ entry }, { gate: GATE })
+    const claim = { claimId: 'claim-full', taskId: 'task-full', executionId: 'run-full', environment: 'local-sandbox', conditions: ['baseline'] }
+    const rec = recordRetrieval({
+      store, entry, taskId: claim.taskId, runId: claim.executionId, environment: claim.environment,
+      claim, validator: tri(), ctx: CTX, gate: GATE,
+    })
+    store.addRow({
+      id: 'receipt-full', type: 'receipt', claimId: claim.claimId,
+      taskId: claim.taskId, executionId: claim.executionId, environment: claim.environment,
+      conditions: [...claim.conditions], grade: 'G3-O', requestedGrade: 'G3-O',
+      result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+      validator: { validatorId: 'val-e06', validatorVersion: '1', validatorConfigHash: CFG },
+      validatorResult: 'pass', attestor: null, downgrade: null,
+      actor: 'user', sessionId: 's-e06', seq: 5,
+      projectId: 'proj-e06', visibleProjects: ['proj-e06'], submittedAt: Date.now(),
+    }, { gate: GATE })
+    const binding = bindingOf(entry)
+    const current = {
+      ...rec.row, state: 'outcome_recorded', outcome: 'success', taskOutcome: 'success',
+      experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
+    }
+    const r = assessVerified({ store, current, ctx: CTX, validator: tri() })
+    results.V6_full_chain_promotes = {
+      pass: rec.ok === true && r.ok === true && r.verdict?.verdict === 'verified',
+      recOk: rec.ok, bound: rec.ok ? rec.row.validatorBinding?.validatorId : null,
+      code: r.ok ? 'OK' : r.code, verdict: r.verdict?.verdict,
+    }
+    store.close()
+  }
+
+  // V7 未绑定验证器登记：允许登记但晋升被拒（旧记录可读取）
+  {
+    const store = fresh()
+    const entry = makeEntry('mem-e06-unbound')
+    const added = store.addExperience({ entry }, { gate: GATE })
+    const claim = { claimId: 'claim-unbound', taskId: 'task-unbound', executionId: 'run-unbound', environment: 'local-sandbox', conditions: ['baseline'] }
+    const rec = recordRetrieval({
+      store, entry, taskId: claim.taskId, runId: claim.executionId, environment: claim.environment,
+      claim, ctx: CTX, gate: GATE,
+    })
+    store.addRow({
+      id: 'receipt-unbound', type: 'receipt', claimId: claim.claimId,
+      taskId: claim.taskId, executionId: claim.executionId, environment: claim.environment,
+      conditions: [...claim.conditions], grade: 'G3-O', requestedGrade: 'G3-O',
+      result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+      validator: { validatorId: 'val-e06', validatorVersion: '1', validatorConfigHash: CFG },
+      validatorResult: 'pass', attestor: null, downgrade: null,
+      actor: 'user', sessionId: 's-e06', seq: 5,
+      projectId: 'proj-e06', visibleProjects: ['proj-e06'], submittedAt: Date.now(),
+    }, { gate: GATE })
+    const binding = bindingOf(entry)
+    const current = {
+      ...rec.row, state: 'outcome_recorded', outcome: 'success', taskOutcome: 'success',
+      experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
+    }
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V7_unbound_registered_but_blocked = {
+      pass: rec.ok === true && rec.row.validatorBinding === null && r.ok === false && r.code === 'VALIDATOR_BINDING_MISSING',
+      registered: rec.ok, binding: rec.row.validatorBinding, code: r.ok ? 'OK' : r.code,
+    }
+    store.close()
+  }
+} finally {
+  for (const d of dirs) { try { fs.rmSync(d, { recursive: true, force: true }) } catch {} }
+}
+
+const failed = Object.entries(results).filter(([, v]) => !v.pass).map(([k]) => k)
+console.log(JSON.stringify({ suite: 'E06 validator binding', results, failed }, null, 2))
+process.exit(failed.length === 0 ? 0 : 1)
