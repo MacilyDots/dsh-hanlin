@@ -443,7 +443,22 @@ export function openMemoryStore({
     if (old.locked) return { ok: false, code: 'LOCKED', message: '锁定记忆不得被覆盖，请先解锁' }
     const reason = typeof opts.reason === 'string' && opts.reason.trim() ? opts.reason.trim() : null
     if (old.type === 'Decision' && !reason) return { ok: false, code: 'REASON_REQUIRED' }
-    const e = normalizeEntry({ ...input, actor: decision.actor, supersedes: id, version: old.version + 1 }, now())
+    // 修订产生新行，但语义归属必须沿用原条目：层级/类别/范围/项目/会话/来源
+    // 都不该因为「只改正文」而漂移。只有 input 里显式给的字段才覆盖。
+    // 此前这里不继承，projectId 会变成 null，新条目随即被 visibleTo() 排除。
+    const e = normalizeEntry({
+      layer: old.layer,
+      kind: old.kind ?? old.type,
+      type: old.type,
+      scope: old.scope,
+      projectId: old.projectId,
+      sessionId: old.sessionId,
+      source: old.source,
+      ...input,
+      actor: decision.actor,
+      supersedes: id,
+      version: old.version + 1,
+    }, now())
     e.id = `mem-${crypto.randomUUID()}`
     e.logicalId = old.logicalId ?? old.id
     Object.assign(e, { status: 'active', lifecycle: 'Active', verified: 'verified', verification: 'Verified', approval: 'Approved', approvedBy: decision.actor === 'user' ? 'user' : null, changeReason: reason, validAt: now(), createdAt: now(), updatedAt: now() })
