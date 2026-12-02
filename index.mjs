@@ -509,6 +509,26 @@ export function apply(ctx, config = {}) {
       vpeError = error?.code ?? 'VPE_UNAVAILABLE'
     }
     const unavailable = () => ({ ok: false, code: vpeError ?? 'VPE_UNAVAILABLE' })
+    // E06 T3：执行期动作收集。tool/call 是宿主会话事件，模型无法伪造；
+    // 按 sessionId 累积，记录结果时固化进 trial，晋升时与登记时冻结的批准范围比对。
+    const executedActions = new Map()
+    const MAX_EXECUTED_ACTIONS = 500
+    if (typeof ctx.on === 'function') {
+      ctx.on('session/event', (session, event) => {
+        if (disposed) return
+        if (String(event?.type ?? '') !== 'tool/call') return
+        const sid = session?.id
+        if (typeof sid !== 'string' || !sid) return
+        const list = executedActions.get(sid) ?? []
+        if (list.length >= MAX_EXECUTED_ACTIONS) return
+        list.push({
+          name: String(event?.data?.name ?? ''),
+          callId: String(event?.data?.callId ?? ''),
+          at: Date.now(),
+        })
+        executedActions.set(sid, list)
+      })
+    }
     const vpeCtx = (trusted) => {
       try {
         if (!trustedUser(trusted)) return null
@@ -592,16 +612,25 @@ export function apply(ctx, config = {}) {
         if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
         const entry = store.all().find((e) => e.id === input.entryId)
         if (!entry) return { ok: false, code: 'NOT_FOUND' }
-        // 期望绑定取自可信配置；调用方自报只在配置缺失时兜底，且同样会冻结进试用记录。
-        const validator = config.vpe?.expectedValidator ?? input.validator
-        return recordRetrieval({ store: experienceStore, entry, ...input, validator, ctx, gate: vpeGate })
+        // 期望绑定与批准范围都只取可信配置；调用方自报不进入冻结值（E06 T6/T3）。
+        const validator = config.vpe?.expectedValidator
+        const allowedActions = config.vpe?.allowedActions
+        return recordRetrieval({
+          store: experienceStore, entry, ...input, validator, allowedActions, ctx, gate: vpeGate,
+        })
       },
       transitionTrial(trusted = {}, input = {}) {
         if (disposed) return closed()
         if (!experienceStore) return unavailable()
         const ctx = vpeCtx(trusted)
         if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
-        return transitionTrial({ store: experienceStore, ...input, ctx, gate: vpeGate })
+        // 记录结果时把本会话已收集的执行动作固化进 trial；调用方不能自报这份记录。
+        const executed = input.to === 'outcome_recorded'
+          ? [...(executedActions.get(ctx.sessionId) ?? [])]
+          : undefined
+        return transitionTrial({
+          store: experienceStore, ...input, executedActions: executed, ctx, gate: vpeGate,
+        })
       },
       submitReceipt(trusted = {}, input = {}) {
         if (disposed) return closed()

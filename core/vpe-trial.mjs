@@ -75,12 +75,23 @@ export function assessVerified({ store, current, ctx, validator }) {
     if (validator.result !== 'pass') return { ok: false, code: 'UNKNOWN_RESULT', verdict }
   }
 
+  // 4) 执行期授权（E06 T3）：批准范围来自登记时冻结的 allowedActions（可信配置），
+  //    实际动作来自宿主 tool/call 事件。任一侧缺失都按未知处理，不得晋升。
+  const allowed = Array.isArray(current.authorized?.allowedActions) ? current.authorized.allowedActions : null
+  if (!allowed) return { ok: false, code: 'EXECUTION_SCOPE_UNVERIFIABLE', verdict }
+  const executed = Array.isArray(current.executedActions) ? current.executedActions : null
+  if (!executed) return { ok: false, code: 'EXECUTION_SCOPE_UNVERIFIABLE', verdict }
+  const outside = [...new Set(executed
+    .map((a) => (typeof a === 'string' ? a : String(a?.name ?? '')))
+    .filter((name) => name && !allowed.includes(name)))]
+  if (outside.length) return { ok: false, code: 'EXECUTION_OUT_OF_SCOPE', verdict, outsideActions: outside }
+
   const recorded = current.authorized?.visibleProjects ?? []
   if (recorded.some((p) => !ctx.visibleProjects.includes(p))) return { ok: false, code: 'SCOPE_DENIED' }
   return { ok: true, verdict }
 }
 
-export function recordRetrieval({ store, entry, taskId, runId, environment, claim, validator, ctx: ctxInput, gate }) {
+export function recordRetrieval({ store, entry, taskId, runId, environment, claim, validator, allowedActions, ctx: ctxInput, gate }) {
   const ctx = requireTrusted(ctxInput)
   if (!taskId || !runId) throw vpeFail('INVALID', 'trial 必须绑定 taskId 与 runId')
   if (!canSee(entry, ctx)) throw vpeFail('SCOPE_DENIED', '条目不在授权范围')
@@ -96,6 +107,8 @@ export function recordRetrieval({ store, entry, taskId, runId, environment, clai
   // 任务开始时冻结期望验证器三元组。调用方应传入受控配置指定的验证器；
   // 拿不到合法三元组时绑定为空，该试用仍可读取，但晋升会被 VALIDATOR_BINDING_MISSING 拒绝。
   const validatorBinding = validatorTriple(validator)
+  // 批准的动作范围同样在登记时冻结。null = 未声明（晋升按未知处理），[] = 不允许任何动作。
+  const allowed = Array.isArray(allowedActions) ? [...new Set(allowedActions.map(String))] : null
   const row = {
     id, type: 'trial', state: 'retrieved', taskId, runId, environment,
     experienceId: g1.row.id, entryId: entry.id,
@@ -105,13 +118,14 @@ export function recordRetrieval({ store, entry, taskId, runId, environment, clai
     authorized: {
       sessionId: ctx.sessionId, seq: ctx.seq, visibleProjects: [...ctx.visibleProjects],
       termId: ctx.termId, termEpoch: ctx.termEpoch,
+      allowedActions: allowed,
     },
     history: [{ from: null, to: 'retrieved', at: Date.now(), actor: ctx.actor, reason: 'retrieval' }],
   }
   return store.addRow(row, { gate, reason: 'retrieval' })
 }
 
-export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, validator, claim, reason }) {
+export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, validator, claim, executedActions, reason }) {
   const ctx = requireTrusted(ctxInput)
   if (!TRIAL_STATES.includes(to)) throw vpeFail('INVALID', '未知试用状态')
   const current = store.getRow(id)
@@ -148,6 +162,14 @@ export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, v
       : (to === 'outcome_recorded' ? 'unverified' : current.experienceVerification),
     validator: validator ?? current.validator,
     validatorResult: (validator ?? current.validator)?.result ?? null,
+    // 执行期实际动作只在记录结果时固化一次，之后不可改写。
+    executedActions: to === 'outcome_recorded'
+      ? (Array.isArray(executedActions)
+        ? executedActions.map((a) => (typeof a === 'string'
+          ? { name: a, callId: null, at: null }
+          : { name: String(a?.name ?? ''), callId: a?.callId ?? null, at: a?.at ?? null }))
+        : current.executedActions)
+      : current.executedActions,
     history: [...(current.history ?? []), { from, to, at: Date.now(), actor: ctx.actor, reason: String(reason ?? '').slice(0, 160) }],
   }
   return store.updateRow(id, next, { gate, reason: `trial:${from}->${to}` })

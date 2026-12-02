@@ -43,7 +43,7 @@ function makeEntry(id) {
 }
 
 // 构造 store + 可裁决的 trial
-function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBinding = true } = {}) {
+function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBinding = true, allowedActions = ['pwsh', 'read'], executedActions = [{ name: 'pwsh', callId: 'c1', at: 1 }] } = {}) {
   const store = fresh()
   const entry = makeEntry('mem-e06-bind')
   const added = store.addExperience({ entry }, { gate: GATE })
@@ -71,7 +71,8 @@ function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBind
     experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
     claim, outcome: 'success', taskOutcome: 'success',
     ...(withBinding ? { validatorBinding: bindingValidator } : {}),
-    authorized: { sessionId: 's-e06', seq: 5, visibleProjects: ['proj-e06'] },
+    authorized: { sessionId: 's-e06', seq: 5, visibleProjects: ['proj-e06'], allowedActions: allowedActions },
+    executedActions: executedActions,
   }
   return { store, current, claim }
 }
@@ -156,7 +157,7 @@ try {
     const claim = { claimId: 'claim-full', taskId: 'task-full', executionId: 'run-full', environment: 'local-sandbox', conditions: ['baseline'] }
     const rec = recordRetrieval({
       store, entry, taskId: claim.taskId, runId: claim.executionId, environment: claim.environment,
-      claim, validator: tri(), ctx: CTX, gate: GATE,
+      claim, validator: tri(), allowedActions: ['pwsh'], ctx: CTX, gate: GATE,
     })
     store.addRow({
       id: 'receipt-full', type: 'receipt', claimId: claim.claimId,
@@ -172,6 +173,7 @@ try {
     const current = {
       ...rec.row, state: 'outcome_recorded', outcome: 'success', taskOutcome: 'success',
       experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
+      executedActions: [{ name: 'pwsh', callId: 'c9', at: 1 }],
     }
     const r = assessVerified({ store, current, ctx: CTX, validator: tri() })
     results.V6_full_chain_promotes = {
@@ -212,6 +214,40 @@ try {
       pass: rec.ok === true && rec.row.validatorBinding === null && r.ok === false && r.code === 'VALIDATOR_BINDING_MISSING',
       registered: rec.ok, binding: rec.row.validatorBinding, code: r.ok ? 'OK' : r.code,
     }
+    store.close()
+  }
+  // V8 执行期越权：动作超出登记时冻结的批准范围
+  {
+    const { store, current } = scenario({ executedActions: [{ name: 'rm', callId: 'c2', at: 2 }] })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V8_execution_out_of_scope = {
+      pass: r.ok === false && r.code === 'EXECUTION_OUT_OF_SCOPE' && Array.isArray(r.outsideActions) && r.outsideActions.includes('rm'),
+      code: r.ok ? 'OK' : r.code, outside: r.outsideActions ?? null,
+    }
+    store.close()
+  }
+
+  // V9 缺批准范围：无法判定 → 阻止晋升
+  {
+    const { store, current } = scenario({ allowedActions: null })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V9_missing_allowed_scope = { pass: r.ok === false && r.code === 'EXECUTION_SCOPE_UNVERIFIABLE', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V10 缺实际动作记录：无法归属 → 阻止晋升
+  {
+    const { store, current } = scenario({ executedActions: null })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V10_missing_executed_actions = { pass: r.ok === false && r.code === 'EXECUTION_SCOPE_UNVERIFIABLE', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V11 无动作 + 空批准范围：合法通过（纯推理任务）
+  {
+    const { store, current } = scenario({ allowedActions: [], executedActions: [] })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V11_no_actions_allowed_none = { pass: r.ok === true, code: r.ok ? 'OK' : r.code }
     store.close()
   }
 } finally {
