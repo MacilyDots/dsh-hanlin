@@ -50,6 +50,8 @@ function adjudicate(claim, rows) {
   return {
     claimId: claim.claimId, verdict, reason, scope: 'claim',
     counts: { objectivePass: oPass.length, objectiveFail: oFail.length, objectiveUnknown: oUnknown.length, manualPass: mPass.length, agentPass: aPass.length },
+    // 参与裁决的客观通过回执：晋升时要用它们的实际验证器三元组做绑定比对。
+    objectivePassEvidence: oPass.map((r) => ({ id: r.id, validator: r.validator ?? null })),
     outOfScope: outOfScope.map((r) => r.id),
   }
 }
