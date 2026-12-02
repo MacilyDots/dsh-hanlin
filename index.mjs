@@ -195,26 +195,24 @@ export function apply(ctx, config = {}) {
   // ready = 撤权集合可信；failed = 不可信，此时一律不放行（停止相关会话的记忆交付）。
   let revocationState = revocationLoad.ok ? 'ready' : 'failed'
   let revocationError = revocationLoad.ok ? null : { code: revocationLoad.code, detail: revocationLoad.detail }
-  const revocationDiagnostic = () => ({
+  const revisionDiag = () => ({
     store: 'revoked-sessions.json',
     state: revocationState,
     firstRun: revocationLoad.firstRun === true,
     revokedCount: revoked.size,
     ...(revocationError ? { code: revocationError.code, detail: revocationError.detail } : {}),
     ...(revocationState === 'failed'
-      ? { effect: 'fail-closed：撤权状态不可信，记忆交付与写入已停止；需人工修复该文件或调用 revoke 覆盖' }
+      ? {
+        effect: 'fail-closed：撤权状态不可信，全部会话的记忆交付与写入已停止；普通 revoke 被拒绝，原撤权文件保持不动',
+        recovery: '需要显式维护流程 recoverRevocation({ sessions, confirm }) 提供完整撤权清单后才能恢复 ready',
+      }
       : {}),
   })
+  const revocationDiagnostic = revisionDiag
+  // 纯写盘：只把当前内存集合落盘，不改变可信状态。
+  // failed 状态下绝不允许经此路径恢复 ready —— 那会用一个不完整的集合覆盖掉读不出来的既有撤权记录。
   const persistRevoked = () => {
-    // 覆盖前先备份损坏文件，避免丢证据也避免把损坏结构永久留在原地。
-    if (revocationState === 'failed') {
-      const backup = `${revokedFile}.corrupt-${Date.now()}`
-      try { fs.copyFileSync(revokedFile, backup) } catch {}
-    }
     writeFileAtomicSync(revokedFile, `${JSON.stringify({ version: 1, sessions: [...revoked] }, null, 2)}\n`, { mode: 0o600 })
-    // 写入成功后磁盘状态与内存一致，撤权集合重新可信。
-    revocationState = 'ready'
-    revocationError = null
   }
   // LIFECYCLE: disposal is a hard fence. Tools and service reads must not use the
   // closed store after the host unloads this plugin; late callbacks return CLOSED.
@@ -858,6 +856,19 @@ export function apply(ctx, config = {}) {
     revoke(sessionId) {
       if (disposed) return closed()
       if (typeof sessionId !== 'string' || !sessionId.trim()) return { ok: false, code: 'INVALID_SESSION' }
+      // failed 状态下全局已经拒绝记忆交付，此时再撤单个会话没有意义；
+      // 更危险的是落盘会用「当前已知的局部集合」覆盖读不出来的既有撤权记录，
+      // 把原文件里无法恢复的会话静默放行。因此这里直接拒绝，原文件保持不动。
+      if (revocationState !== 'ready') {
+        return {
+          ok: false,
+          code: 'REVOCATION_STORE_MAINTENANCE_REQUIRED',
+          persisted: false,
+          inProcessActive: true,
+          revocation: revocationDiagnostic(),
+          error: '撤权状态不可信，已全局拒绝记忆交付；普通 revoke 不执行、不落盘。需用 recoverRevocation 提供完整撤权清单后才能恢复。',
+        }
+      }
       const sid = sessionId.trim()
       // 内存先生效：即便写盘失败，本进程内该会话的记忆交付已经停止，不能回退。
       revoked.add(sid)
@@ -882,6 +893,63 @@ export function apply(ctx, config = {}) {
             persistError,
             warning: '本进程已拦截该会话的记忆交付，但撤权状态尚未持久化；重启后该撤权会丢失，需修复写盘后重试。',
           }),
+        revocationContract: REVOCATION_CONTRACT,
+      }
+    },
+    /**
+     * 显式维护恢复：唯一能把 failed 切回 ready 的入口。
+     * 调用方必须提供「完整的撤权清单」——这是人工裁决，不合并原文件内容，
+     * 因为原文件已不可读。恢复成功后旧撤权会话只有在清单里出现时才继续被拒。
+     */
+    recoverRevocation(input = {}) {
+      if (disposed) return closed()
+      if (input?.confirm !== true) {
+        return { ok: false, code: 'CONFIRMATION_REQUIRED', error: '维护恢复需要显式 confirm' }
+      }
+      const list = input?.sessions
+      if (!Array.isArray(list)) {
+        return { ok: false, code: 'INVALID_SESSIONS', error: 'sessions 必须是字符串数组' }
+      }
+      const bad = list.filter((s) => typeof s !== 'string' || !s.trim())
+      if (bad.length > 0) {
+        return { ok: false, code: 'INVALID_SESSIONS', error: `含 ${bad.length} 条非法会话 id` }
+      }
+      const next = [...new Set(list.map((s) => s.trim()))]
+      // 用空清单恢复等于放弃全部既有撤权，必须额外确认，防止误操作清零。
+      if (next.length === 0 && input?.acknowledgeDataLoss !== true) {
+        return {
+          ok: false,
+          code: 'DATA_LOSS_NOT_ACKNOWLEDGED',
+          error: '空清单恢复会放弃全部既有撤权记录，需同时提供 acknowledgeDataLoss:true',
+        }
+      }
+      let backup = null
+      if (revocationState === 'failed' && fs.existsSync(revokedFile)) {
+        backup = `${revokedFile}.corrupt-${Date.now()}`
+        try { fs.copyFileSync(revokedFile, backup) } catch { backup = null }
+      }
+      try {
+        writeFileAtomicSync(revokedFile, `${JSON.stringify({ version: 1, sessions: next }, null, 2)}\n`, { mode: 0o600 })
+      } catch (e) {
+        return {
+          ok: false,
+          code: 'RECOVERY_WRITE_FAILED',
+          error: String(e?.code ?? e?.message ?? e),
+          revocation: revocationDiagnostic(),
+        }
+      }
+      revoked.clear()
+      for (const s of next) revoked.add(s)
+      for (const s of next) handoffs.delete(s)
+      revocationState = 'ready'
+      revocationError = null
+      return {
+        ok: true,
+        recovered: true,
+        count: next.length,
+        backup,
+        note: '恢复基于调用方提供的完整清单；原文件内容不可读，未做合并。',
+        revocation: revocationDiagnostic(),
         revocationContract: REVOCATION_CONTRACT,
       }
     },
@@ -1371,7 +1439,17 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
       if (!sessionId) return json({ ok: false, code: 'INVALID_SESSION', error: '缺少 sessionId' }, 400)
-      return json(service.revoke(sessionId))
+      const result = service.revoke(sessionId)
+      // 维护态下 revoke 被拒，返回 409 让调用方知道这是状态问题不是参数问题。
+      if (result?.ok === false && result.code === 'REVOCATION_STORE_MAINTENANCE_REQUIRED') return json(result, 409)
+      return json(result)
+    })
+    route('/revoke-recover', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      const result = service.recoverRevocation(body ?? {})
+      return json(result, result?.ok === false ? 400 : 200)
     })
     route('/vpe-status', ['GET'], async () => json(
       vpe ? { ok: true, ...vpe.status() } : { ok: false, code: 'VPE_DISABLED' },
