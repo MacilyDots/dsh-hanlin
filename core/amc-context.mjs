@@ -17,8 +17,6 @@ export const AMC_BUDGETS = Object.freeze({ p0: 512, p1: 1000, total: 1512, cumul
 // 且无关查询在 bm25 区分度门槛下已归零。精确字面量命中另行豁免本门槛。
 export const AMC_RECALL_MIN_COVERAGE = 0.2
 export const AMC_RECALL_MIN_QUERY_LEN = 6
-export const AMC_STABLE_NAME = 'hanlin:amc-stable'
-export const AMC_RECALL_NAME = 'hanlin:amc-recall'
 
 const sha = (text) => createHash('sha256').update(String(text), 'utf8').digest('hex')
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null)
@@ -86,11 +84,6 @@ export function memoryRevisionOf(entries) {
   const rows = (entries ?? []).filter((e) => e && e.id).map((e) => [e.id, revisionOf(e), contentHash(e)])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
   return sha(JSON.stringify(rows))
-}
-
-/** 只对当前可见且有效的条目计 revision；未验证候选/跨项目条目不制造快照抖动。 */
-export function contextRevisionOf(entries, ctx, now = Date.now()) {
-  return memoryRevisionOf((entries ?? []).filter((e) => eligible(e, ctx, now)))
 }
 
 export function permissionRevisionOf(ctx) {

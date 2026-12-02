@@ -65,30 +65,3 @@ export function buildRuleSnapshot(entries, opts = {}) {
     rules,
   }
 }
-
-/**
- * 两次快照的差异：律令新增、内容/版本变更、撤销或失效。
- * @param {ReturnType<typeof buildRuleSnapshot>} prev
- * @param {ReturnType<typeof buildRuleSnapshot>} next
- */
-export function diffRuleSnapshots(prev, next) {
-  const before = new Map((prev?.rules ?? []).map((r) => [r.id, r]))
-  const after = new Map((next?.rules ?? []).map((r) => [r.id, r]))
-  const added = []
-  const changed = []
-  const removed = []
-  for (const [id, r] of after) {
-    const old = before.get(id)
-    if (!old) { added.push(id); continue }
-    if (old.contentHash !== r.contentHash || old.version !== r.version) changed.push(id)
-  }
-  for (const id of before.keys()) if (!after.has(id)) removed.push(id)
-  return {
-    changed: added.length + changed.length + removed.length > 0,
-    fromRevision: prev?.revision ?? null,
-    toRevision: next?.revision ?? null,
-    added,
-    changed,
-    removed,
-  }
-}

@@ -1,14 +1,8 @@
 // M2：G1/G2/G4 确定性门禁。G4 在排序与 Top-K 前过滤，返回前再复查权限与版本。
 import { effectiveAt } from './memory-model.mjs'
 import {
-  trustedContext, canSee, validatorTriple, validatorChanged, vpeFail,
+  trustedContext, canSee, validatorTriple, validatorChanged,
 } from './vpe-common.mjs'
-
-export const GATE_CODES = Object.freeze([
-  'EVIDENCE_MISSING', 'EVIDENCE_MODIFIED', 'BINDING_MISMATCH', 'UNSUPPORTED_SCHEMA',
-  'SCOPE_DENIED', 'NOT_EFFECTIVE', 'ROW_INVALID', 'TRIAL_NOT_AUTHORIZED',
-  'VALIDATOR_MISSING', 'VALIDATOR_CHANGED', 'VALIDATOR_FAILED', 'VALIDATOR_INVALID', 'UNKNOWN_RESULT',
-])
 
 /** G1：来源完整性。证据存在、绑定三元组一致、schema 未失权。 */
 export function evaluateG1({ entry, experienceStore, ctxInput, ctx: ctxAlias }) {

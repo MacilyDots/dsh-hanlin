@@ -2,12 +2,10 @@
 import crypto from 'node:crypto'
 import { revisionOf } from './bridge.mjs'
 import { contentHash } from './rules.mjs'
-import { effectiveAt } from './memory-model.mjs'
 
 export const EXPERIENCE_SCHEMA = 'hanlin-experience-v1'
 export const EXPERIENCE_VERSION = 1
 export const SNAPSHOT_SCHEMA = 'hanlin-snapshot-manifest-v1'
-export const VPE_GATE_VERSION = '1.0.0'
 
 export const vpeFail = (code, message) => {
   const e = new Error(message)
@@ -59,14 +57,6 @@ export const sha256Bytes = (buf) => crypto.createHash('sha256').update(buf).dige
 /** 经验侧绑定：entryId + revision + contentHash，全部来自真实 core 函数。 */
 export function bindingOf(entry) {
   return { entryId: entry?.id ?? null, revision: revisionOf(entry), contentHash: contentHash(entry) }
-}
-
-export function bindingMatches(entry, binding, now = Date.now()) {
-  if (!entry || !binding) return false
-  if (binding.entryId !== entry.id) return false
-  if (!Number.isSafeInteger(entry.validAt) || !effectiveAt(entry, now)) return false
-  const b = bindingOf(entry)
-  return b.revision === binding.revision && b.contentHash === binding.contentHash
 }
 
 /** 只接受宿主认证上下文；请求正文自报身份一律不进入这里。 */
