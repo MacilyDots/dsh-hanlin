@@ -16,7 +16,7 @@ import { induceCandidates } from './core/amc-induction.mjs'
 import {
   openExperienceStore, rankWithG4, recordRetrieval, transitionTrial,
   submitReceipt, readReceipt, recoverReceipt, createSnapshot, restoreSnapshot,
-  readRecoveryState, bindingOf, addExperienceCandidate, recordCounterexample,
+  readRecoveryState, bindingOf, recordCounterexample,
   revalidateExperience, revokeExperience, supersedeExperience, experienceGrowth,
 } from './core/vpe-index.mjs'
 
@@ -195,19 +195,31 @@ export function apply(ctx, config = {}) {
   // ready = 撤权集合可信；failed = 不可信，此时一律不放行（停止相关会话的记忆交付）。
   let revocationState = revocationLoad.ok ? 'ready' : 'failed'
   let revocationError = revocationLoad.ok ? null : { code: revocationLoad.code, detail: revocationLoad.detail }
-  const revisionDiag = () => ({
-    store: 'revoked-sessions.json',
-    state: revocationState,
-    firstRun: revocationLoad.firstRun === true,
-    revokedCount: revoked.size,
-    ...(revocationError ? { code: revocationError.code, detail: revocationError.detail } : {}),
-    ...(revocationState === 'failed'
-      ? {
-        effect: 'fail-closed：撤权状态不可信，全部会话的记忆交付与写入已停止；普通 revoke 被拒绝，原撤权文件保持不动',
-        recovery: '需要显式维护流程 recoverRevocation({ sessions, confirm }) 提供完整撤权清单后才能恢复 ready',
-      }
-      : {}),
-  })
+  const revisionDiag = () => {
+    // 外部 kill-switch：配置了 revocationFile 且该文件存在时，isAuthorized() 全局返回 false。
+    // 它不由本插件创建（设计上由外部运维放置/移除），所以必须在这里显式暴露，
+    // 否则会出现「全部会话被拒绝、但诊断仍显示 ready、revokedCount 0」的误导状态。
+    const externalKillSwitch = typeof config.revocationFile === 'string' && config.revocationFile
+      ? { configured: true, present: fs.existsSync(config.revocationFile), path: config.revocationFile }
+      : { configured: false, present: false, path: null }
+    return {
+      store: 'revoked-sessions.json',
+      state: revocationState,
+      firstRun: revocationLoad.firstRun === true,
+      revokedCount: revoked.size,
+      externalKillSwitch,
+      ...(externalKillSwitch.present
+        ? { effect: '外部 revocationFile 存在：全部会话已被全局拒绝记忆交付（撤权状态本身未必异常）。' }
+        : {}),
+      ...(revocationError ? { code: revocationError.code, detail: revocationError.detail } : {}),
+      ...(revocationState === 'failed'
+        ? {
+          effect: 'fail-closed：撤权状态不可信，全部会话的记忆交付与写入已停止；普通 revoke 被拒绝，原撤权文件保持不动',
+          recovery: '需要显式维护流程 recoverRevocation({ sessions, confirm }) 提供完整撤权清单后才能恢复 ready',
+        }
+        : {}),
+    }
+  }
   const revocationDiagnostic = revisionDiag
   // 纯写盘：只把当前内存集合落盘，不改变可信状态。
   // failed 状态下绝不允许经此路径恢复 ready —— 那会用一个不完整的集合覆盖掉读不出来的既有撤权记录。
@@ -238,6 +250,18 @@ export function apply(ctx, config = {}) {
       const gate = trustedUser(trusted)
       if (!gate || typeof trusted.sessionId !== 'string' || !trusted.sessionId) return null
       if (!isAuthorized(trusted.sessionId)) return null
+      return gate
+    } catch { return null }
+  }
+  // 读口同样受撤权约束：会话被撤权后不该再读到自己的记忆。
+  // 与写口的区别是读口不强制要求 sessionId —— UI（__ui token）与无会话的服务调用
+  // 本来就无法按会话撤权，放行它们；一旦带了 sessionId 就必须过 isAuthorized。
+  const trustedReadGate = (trusted) => {
+    try {
+      if (trusted?.__ui === UI_TOKEN) return userGate({ source: 'dsh-hanlin-ui', confirmed: true, sessionId: 'ui:local' })
+      const gate = trustedUser(trusted)
+      if (!gate) return null
+      if (typeof trusted.sessionId === 'string' && trusted.sessionId && !isAuthorized(trusted.sessionId)) return null
       return gate
     } catch { return null }
   }
@@ -402,7 +426,12 @@ export function apply(ctx, config = {}) {
           revocationContract: REVOCATION_CONTRACT,
         }
       },
-      revoke(sessionId) { return amc.revoke(sessionId) },
+      // 与主服务共用同一条撤权路径。只调 amc.revoke() 会仅改 AMC 的私有 Set：
+      // 授权集合、持久化记录、handoff 三处都不同步，等于「接口报成功但撤权没生效」。
+      revoke(sessionId) {
+        if (disposed) return closed()
+        return service.revoke(sessionId)
+      },
       renderForSession(session) { return disposed ? '' : amc.render({ agent: { session } }) },
       stats() { return amc.stats() },
       events() { return capture ? capture.list() : [] },
@@ -447,6 +476,16 @@ export function apply(ctx, config = {}) {
               projectId,
               now: Date.now(),
             })
+            // 装配期的丢弃必须可观察：以前只渲染 fresh.items，来源在两次装配之间失效时
+            // 使用者只会看到少了几项或整段消失，查不到原因。这里把最近一次装配结果记到
+            // loaded 上，经 handoffStatus 暴露（不写盘、不进注入文本）。
+            loaded.lastAssembly = {
+              at: Date.now(),
+              ok: fresh.ok === true,
+              items: Array.isArray(fresh.items) ? fresh.items.length : 0,
+              dropped: Array.isArray(fresh.dropped) ? fresh.dropped : [],
+              ...(fresh.ok === true ? {} : { code: fresh.code ?? 'INVALID' }),
+            }
             if (!fresh.ok) return ''
             return renderHandoff({ ...loaded, items: fresh.items })
           } catch { return '' }
@@ -706,7 +745,7 @@ export function apply(ctx, config = {}) {
     bridge,
     getRuleSnapshot(trusted = {}) {
       if (disposed) return closed()
-      if (!trustedUser(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
+      if (!trustedReadGate(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
       return { ok: true, ...buildRuleSnapshot(store.all()) }
     },
     serviceId: `hanlin:${dataDir}`,
@@ -722,13 +761,13 @@ export function apply(ctx, config = {}) {
     },
     list(trusted = {}, query = {}) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedReadGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return { ok: true, entries: currentView(store.all()).slice(0, Math.min(100, Number(query.limit) || 50)) }
     },
     search(trusted = {}, query = {}) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedReadGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       const limit = Math.min(100, Math.max(1, Number(query.limit) || 50))
       return { ok: true, entries: retrieve(currentView(store.all()), { ...query, limit }) }
@@ -736,21 +775,21 @@ export function apply(ctx, config = {}) {
     /** 只读体检：确定性报告，不写盘、不调模型、不自动整理。 */
     checkup(trusted = {}) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedReadGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       // 用户上下文即全部可见；Agent 侧不提供体检入口。
       return checkMemory(store, { now: Date.now(), isAllowed: () => true })
     },
     detail(trusted = {}, id) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedReadGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       const entry = store.all().find((e) => e.id === id)
       return entry ? { ok: true, entry } : { ok: false, code: 'NOT_FOUND' }
     },
     asOf(trusted = {}, { at, mode = 'effective' } = {}) {
       if (disposed) return closed()
-      const gate = trustedUser(trusted)
+      const gate = trustedReadGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return queryBitemporal(store.all(), { t: at, mode })
     },
@@ -991,6 +1030,11 @@ export function apply(ctx, config = {}) {
       })()
       const resolvedProject = typeof project === 'string' ? project : (project?.ok ? project.projectId : null)
       if (!resolvedProject) return { ok: false, code: 'NO_PROJECT' }
+      // 未注册 cwd 派生的是 cwd:<path> 隔离作用域。装配阶段明确要求「已注册项目」，
+      // 若这里放行，导出会报成功但整份交接单永不注入。入口就拒绝，让失败可见。
+      if (typeof resolvedProject === 'string' && resolvedProject.startsWith('cwd:')) {
+        return { ok: false, code: 'PROJECT_NOT_REGISTERED', message: '当前 cwd 未在 projectRoots 注册；交接单只在已注册项目内承接。' }
+      }
       let candidates = currentView(store.all()).filter((e) => e.projectId === resolvedProject)
       if (Array.isArray(items) && items.length) {
         const wanted = new Set(items.map((i) => i?.entryId).filter(Boolean))
@@ -1014,6 +1058,11 @@ export function apply(ctx, config = {}) {
       const project = (() => { try { return scope.projectIdFor(trusted.cwd ?? null) } catch { return { ok: false } } })()
       const resolvedProject = project?.ok ? project.projectId : null
       if (!resolvedProject) return { ok: false, code: 'NO_PROJECT' }
+      // 同 exportHandoff：cwd: 派生的隔离作用域在装配阶段会被拒绝，装载必须同样拒绝，
+      // 否则会返回 ok:true, carried>0 而实际注入为空。
+      if (typeof resolvedProject === 'string' && resolvedProject.startsWith('cwd:')) {
+        return { ok: false, code: 'PROJECT_NOT_REGISTERED', message: '当前 cwd 未在 projectRoots 注册；交接单只在已注册项目内承接。' }
+      }
       const validated = validateHandoff(handoff, {
         resolveEntry: (id) => store.all().find((e) => e.id === id) ?? null,
         projectId: resolvedProject,
@@ -1032,7 +1081,14 @@ export function apply(ctx, config = {}) {
     handoffStatus(sessionId) {
       if (disposed) return closed()
       const loaded = handoffs.get(sessionId)
-      return { ok: true, loaded: !!loaded, id: loaded?.id ?? null, items: loaded?.items?.length ?? 0 }
+      return {
+        ok: true,
+        loaded: !!loaded,
+        id: loaded?.id ?? null,
+        items: loaded?.items?.length ?? 0,
+        // 最近一次装配的重验结果：被丢弃的条目与原因可在此查到。
+        lastAssembly: loaded?.lastAssembly ?? null,
+      }
     },
     isAuthorized(sessionId) { return !disposed && isAuthorized(sessionId) },
     writerInfo() { return disposed ? closed() : store.writerInfo() },
@@ -1198,15 +1254,19 @@ export function apply(ctx, config = {}) {
     }
     const requireConfirm = (body) => (body?.confirm === true ? null : json({ ok: false, code: 'CONFIRMATION_REQUIRED', error: '写操作需要显式 confirm' }, 400))
     // 请求正文不得自造项目归属。
-    // body.projectId 必须是已注册的 projectId；缺省时落到第一个注册项目，
-    // 否则 UI 手写的记忆会因 projectId 为空而永远不可见。
+    // body.projectId 必须是已注册的 projectId；缺省时落到第一个注册项目。
+    // 没有任何注册项目时必须拒绝写入：projectId 为空的条目会被 AMC 的 visibleTo()
+    // 与模型检索同时排除，等于写进去就再也看不到了（此前返回 200 + ok:true）。
     const knownProjects = new Set(
       (Array.isArray(config.projectRoots) ? config.projectRoots : [])
         .map((r) => (r && typeof r.projectId === 'string' ? r.projectId.trim() : '')).filter(Boolean),
     )
     const defaultProjectId = knownProjects.size ? [...knownProjects][0] : undefined
     const resolveBodyProjectId = (raw) => {
-      if (typeof raw !== 'string' || !raw.trim()) return { ok: true, projectId: defaultProjectId }
+      if (typeof raw !== 'string' || !raw.trim()) {
+        if (!defaultProjectId) return { ok: false, code: 'NO_PROJECT_REGISTERED' }
+        return { ok: true, projectId: defaultProjectId }
+      }
       const pid = raw.trim()
       if (knownProjects.size && !knownProjects.has(pid)) return { ok: false, code: 'PROJECT_UNKNOWN' }
       return { ok: true, projectId: pid }
@@ -1420,16 +1480,23 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
       if (typeof body?.content !== 'string' || !body.content.trim()) return json({ ok: false, error: '缺少新内容' }, 400)
-      const pidRes = resolveBodyProjectId(body.projectId)
-      if (!pidRes.ok) return json({ ok: false, code: pidRes.code, error: 'projectId 未注册，拒绝写入' }, 400)
-      return fromStore(service.supersede(uiTrusted, body.id, {
-        layer: body.layer ?? 'M2',
-        kind: body.kind ?? 'Fact',
-        title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined,
+      // 普通修订沿用原条目的层级/类别/项目/范围：只有显式传了的字段才覆盖。
+      // 此前这里给 layer/kind 兜底 M2/Fact、给 projectId 兜底首个注册项目，
+      // 于是一条 M3 Decision 只改正文就会掉成 M2 Fact，甚至被搬到别的项目下。
+      const hasBodyProject = typeof body.projectId === 'string' && body.projectId.trim().length > 0
+      if (hasBodyProject) {
+        const pidRes = resolveBodyProjectId(body.projectId)
+        if (!pidRes.ok) return json({ ok: false, code: pidRes.code, error: 'projectId 未注册，拒绝写入' }, 400)
+      }
+      const patch = {
         content: body.content,
-        projectId: pidRes.projectId,
-        scope: body.scope === 'global' ? 'global' : 'project',
-      }, body.reason))
+        ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim() } : {}),
+        ...(MEMORY_LAYERS.includes(body.layer) ? { layer: body.layer } : {}),
+        ...(MEMORY_KINDS.includes(body.kind) ? { kind: body.kind } : {}),
+        ...(hasBodyProject ? { projectId: body.projectId.trim() } : {}),
+        ...(body.scope === 'global' ? { scope: 'global' } : {}),
+      }
+      return fromStore(service.supersede(uiTrusted, body.id, patch, body.reason))
     })
 
     route('/checkup', ['GET'], async () => {
@@ -1514,7 +1581,7 @@ export function apply(ctx, config = {}) {
       if (denied) return denied
       const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
       const trusted = { ...uiTrusted, cwd: typeof body?.cwd === 'string' ? body.cwd : null }
-      return json(service.exportHandoff(trusted, { sessionId, projectId: typeof body?.projectId === 'string' ? body.projectId : null }))
+      return fromStore(service.exportHandoff(trusted, { sessionId, projectId: typeof body?.projectId === 'string' ? body.projectId : null }))
     })
 
     route('/handoff/load', ['POST'], async (request) => {
@@ -1522,13 +1589,13 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       const trusted = { ...uiTrusted, cwd: typeof body?.cwd === 'string' ? body.cwd : null }
-      return json(service.loadHandoff(trusted, { sessionId: body?.sessionId ?? '', handoffId: body?.handoffId ?? '' }))
+      return fromStore(service.loadHandoff(trusted, { sessionId: body?.sessionId ?? '', handoffId: body?.handoffId ?? '' }))
     })
 
     route('/handoff/status', ['GET'], async (request) => {
       const url = new URL(request.url ?? '/', 'http://localhost')
       const sessionId = url.searchParams.get('sessionId') ?? ''
-      return json(service.handoffStatus(sessionId))
+      return fromStore(service.handoffStatus(sessionId))
     })
   }
 
