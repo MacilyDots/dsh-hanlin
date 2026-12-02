@@ -31,6 +31,7 @@
     "dsh": ">=0.2.2-rc.5"
   },
   "scripts": {
+    "test": "node scripts/run-tests.mjs",
     "build": "node scripts/build-package.mjs",
     "verify:build": "node scripts/verify-build.mjs"
   },
