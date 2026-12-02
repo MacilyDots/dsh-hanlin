@@ -21,7 +21,7 @@ import {
 } from './core/vpe-index.mjs'
 
 export const name = 'dsh-hanlin'
-export const version = '0.4.0'
+export const version = '0.4.1'
 export const inject = ['tools']
 
 const OUT_DEF = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
@@ -268,8 +268,8 @@ export function apply(ctx, config = {}) {
       const dispose = amcCtx.systemPrompt.context({
         name: 'hanlin:amc-memory',
         order: 900,
-        // 记忆正文是不可信历史数据，可能含 {{...}} 字面量（例如某条记忆记录了
-        // dsh-tavern 的 {{tavern_nsfw}} 变量名）。DSH 的 systemPrompt.context 默认会对
+        // 记忆正文是不可信历史数据，可能含 {{...}} 字面量（例如某条记忆恰好记录了
+        // 某个插件使用的 {{placeholder}} 变量名）。DSH 的 systemPrompt.context 默认会对
         // 文本做严格模板插值，遇到未注册变量会直接抛
         // "unknown prompt variable ... in context hanlin:amc-memory"，
         // 导致整轮 system prompt 装配失败。这里关闭插值，让注入文本保持字面。
@@ -392,7 +392,7 @@ export function apply(ctx, config = {}) {
     }
     ctx.provide('hanlinAmc', {
       version: AMC_VERSION,
-      pluginVersion: '0.4.0',
+      pluginVersion: '0.4.1',
       status() {
         return disposed ? { ok: false, code: 'CLOSED' } : {
           ok: true, enabled: true, stats: amc.stats(),
@@ -702,7 +702,7 @@ export function apply(ctx, config = {}) {
   })
   const service = {
     owner: 'hanlin',
-    version: '0.4.0',
+    version: '0.4.1',
     bridge,
     getRuleSnapshot(trusted = {}) {
       if (disposed) return closed()

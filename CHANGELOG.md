@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.1
+
+### 修复
+
+- **撤权状态 fail-closed**：`revoked-sessions.json` 读取失败、JSON 损坏、结构异常或版本不支持时进入 `failed` 维护态，**全部会话停止记忆交付**；「首次运行、文件尚不存在」仍视为合法的空撤权集。具体错误码经 `status().revocation` 与 `GET /amc-status` 暴露。
+- **维护态下普通撤权被拒**：`failed` 状态下 `revoke()` 返回 `REVOCATION_STORE_MAINTENANCE_REQUIRED`，不写盘、不改状态、原文件字节不变。此前会用「本进程已知的局部集合」覆盖读不出来的既有撤权记录，导致原文件里无法恢复的会话被静默放行。
+- **恢复入口限定维护态**：`recoverRevocation()` 只在 `failed` 下可用。`ready` 时整份替换清单一旦遗漏既有撤权会话，那些会话会被静默放行，因此直接拒绝（`REVOCATION_STORE_NOT_IN_MAINTENANCE`，路由返回 409）。恢复需显式 `confirm` 与**完整清单**，原文件不合并（不可读），写盘前备份为 `.corrupt-<ts>`；空清单另需 `acknowledgeDataLoss: true`。
+- **原子写每次提交前重验写者锁**：Windows 瞬态 rename 重试不再延长「锁校验 → 提交」的窗口。锁丢失时目标文件保持原有完整内容，`ORPHAN_TMP` 故障停机语义不变。
+- **撤权写入失败可报告**：返回 `persisted:false` + `inProcessActive:true` + `warning`，本进程内的拦截不回退。
+- **锁定接管清理 `.stale` 残留**：接管 rename 成功后立即删除 `.stale.*`，新流程不再产生残留。
+- **配置键名**：同时接受 `config.amc.debug` 与 `config.amc.debugQuery`，AMC 装配诊断首次可产出。
+
+### 新增
+
+- `POST /api/dsh-hanlin/revoke`（维护态返回 409）与 `POST /api/dsh-hanlin/revoke-recover`（维护态之外返回 409）。
+- `status().revocation` 诊断（`state` / `firstRun` / `revokedCount` / `code` / `effect` / `recovery`）。
+- `tests/revocation-fail-closed.mjs`（13 例，含损坏、结构异常、版本不支持、IO 失败、维护态拒写、恢复四道门禁、恢复后重启、恢复作用域、显式清零、`ready` 下恢复被拒）。
+- `tests/atomic-write-lock-recheck.mjs`（5 例故障注入，含「重试期间锁丢失 → 目标文件不变」）。
+
+### 变更
+
+- 删除三个未装配文件：`core/memory-jobs.mjs`、`core/memory-routes.mjs`、`core/mode.mjs`（合计约 225 行，无任何消费者）。
+- 原子写统一走 `core/atomic-write.mjs`，替换原先分散的 6 处实现。
+- `package.json` 补 `engines.dsh: ">=0.2.2-rc.5"`，宿主兼容闸门此前对插件是关闭的。
+
+### 安全
+
+- **AMC-HOST-P0-01（OPEN）**：L1「停止新注入」已通过隔离宿主请求级证据验证（撤权后本轮装配的 system-reminder 不含 AMC 块，未撤权会话作对照）。但宿主仍在后续请求里重发历史内容（同一请求的历史 system-reminder 保留此前的 AMC 块），且已发送给 provider 的数据无法本地撤回。本版**不声称**能关闭该项，未来请求能否排除旧内容取决于宿主链路。
+
+### 兼容
+
+- Bridge Contract v1 未变；`memory.json` 与 `experience.json` 结构未变，0.4.0 数据可直接读取。
+- **撤权行为收紧**：维护态下的写入路径与恢复入口均受限，属安全语义变化。依赖 `revoke()` 在任意状态都成功的调用方需按新错误码处理。
+
 ## 0.4.0
 
 ### 新增
