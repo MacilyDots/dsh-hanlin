@@ -323,7 +323,7 @@ try {
     b.dispose()
   }
 
-  // R11 空清单 + acknowledgeDataLoss → 允许显式清零
+  // R11 空清单 + acknowledgeDataLoss → 允许显式清零（仅 failed 态）
   {
     const { dataDir, cwd } = bootDir(mkdir())
     writeRevoked(dataDir, '{ broken zero')
@@ -334,6 +334,62 @@ try {
         && b.svc.status().revocation.revokedCount === 0
         && b.svc.isAuthorized('s-anything') === true,
       revocation: b.svc.status().revocation,
+    }
+    b.dispose()
+  }
+
+  // R12 ready 状态下恢复入口必须被拒（防止用不完整清单替换掉既有撤权）
+  {
+    const { dataDir, cwd } = bootDir(mkdir())
+    writeRevoked(dataDir, '{"version":1,"sessions":["s-existing-1","s-existing-2"]}')
+    const bytesBefore = fs.readFileSync(revFile(dataDir))
+    const b = boot(dataDir, cwd)
+    const st0 = b.svc.status()
+
+    // 非空但不完整的清单：只列了第一条，第二条会被"恢复"掉
+    const partial = b.svc.recoverRevocation({ confirm: true, sessions: ['s-existing-1'] })
+    // 空清单 + 显式承认数据丢失：也不能绕过维护态门禁
+    const cleared = b.svc.recoverRevocation({ confirm: true, sessions: [], acknowledgeDataLoss: true })
+    // 形状/确认门禁在维护态之外同样不生效为"通过"
+    const noConfirm = b.svc.recoverRevocation({ sessions: ['s-existing-1'] })
+
+    const bytesAfter = fs.readFileSync(revFile(dataDir))
+    const st1 = b.svc.status()
+
+    // 产品入口同样要拦：POST /revoke-recover 在 ready 下应返回 409
+    let routeStatus = null
+    let routeCode = null
+    const recoverRoute = b.routes.get('/api/dsh-hanlin/revoke-recover')
+    if (recoverRoute) {
+      const res = await recoverRoute.fetch(new Request('http://localhost/api/dsh-hanlin/revoke-recover', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ confirm: true, sessions: ['s-existing-1'] }),
+      }))
+      routeStatus = res.status
+      try { routeCode = (await res.json())?.code ?? null } catch { routeCode = null }
+    }
+
+    results.R12_ready_recovery_blocked = {
+      pass: st0.revocation.state === 'ready' && st0.revocation.revokedCount === 2
+        && partial.ok === false && partial.code === 'REVOCATION_STORE_NOT_IN_MAINTENANCE'
+        && cleared.ok === false && cleared.code === 'REVOCATION_STORE_NOT_IN_MAINTENANCE'
+        && noConfirm.ok === false && noConfirm.code === 'REVOCATION_STORE_NOT_IN_MAINTENANCE'
+        && routeStatus === 409 && routeCode === 'REVOCATION_STORE_NOT_IN_MAINTENANCE'
+        && st1.revocation.state === 'ready' && st1.revocation.revokedCount === 2
+        && b.svc.isAuthorized('s-existing-1') === false
+        && b.svc.isAuthorized('s-existing-2') === false
+        && b.svc.isAuthorized('s-untouched') === true
+        && Buffer.compare(bytesBefore, bytesAfter) === 0,
+      stateBefore: st0.revocation,
+      partial: { ok: partial.ok, code: partial.code },
+      cleared: { ok: cleared.ok, code: cleared.code },
+      noConfirm: { ok: noConfirm.ok, code: noConfirm.code },
+      productRoute: { status: routeStatus, code: routeCode },
+      stateAfter: st1.revocation,
+      authorizedExisting1: b.svc.isAuthorized('s-existing-1'),
+      authorizedExisting2: b.svc.isAuthorized('s-existing-2'),
+      fileUnchanged: Buffer.compare(bytesBefore, bytesAfter) === 0,
     }
     b.dispose()
   }

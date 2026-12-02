@@ -897,12 +897,25 @@ export function apply(ctx, config = {}) {
       }
     },
     /**
-     * 显式维护恢复：唯一能把 failed 切回 ready 的入口。
+     * 显式维护恢复：唯一能把 failed 切回 ready 的入口，**且仅在 failed 可用**。
      * 调用方必须提供「完整的撤权清单」——这是人工裁决，不合并原文件内容，
      * 因为原文件已不可读。恢复成功后旧撤权会话只有在清单里出现时才继续被拒。
+     *
+     * ready 状态下拒绝：撤权库健康时整份替换清单，一旦清单遗漏了既有撤权会话，
+     * 那些会话会被静默放行。空清单的 acknowledgeDataLoss 覆盖不到「非空但不完整」，
+     * 所以这里直接按状态拦掉，不把恢复入口扩成通用的清单替换接口。
+     * ready 下调整撤权走 revoke()，不经过恢复。
      */
     recoverRevocation(input = {}) {
       if (disposed) return closed()
+      if (revocationState !== 'failed') {
+        return {
+          ok: false,
+          code: 'REVOCATION_STORE_NOT_IN_MAINTENANCE',
+          error: '撤权存储当前可信（state=ready），恢复入口仅在 failed 维护态可用；此时整份替换清单会放行被遗漏的既有撤权会话。',
+          revocation: revocationDiagnostic(),
+        }
+      }
       if (input?.confirm !== true) {
         return { ok: false, code: 'CONFIRMATION_REQUIRED', error: '维护恢复需要显式 confirm' }
       }
@@ -923,8 +936,9 @@ export function apply(ctx, config = {}) {
           error: '空清单恢复会放弃全部既有撤权记录，需同时提供 acknowledgeDataLoss:true',
         }
       }
+      // 走到这里一定是 failed：先留证据再覆盖。
       let backup = null
-      if (revocationState === 'failed' && fs.existsSync(revokedFile)) {
+      if (fs.existsSync(revokedFile)) {
         backup = `${revokedFile}.corrupt-${Date.now()}`
         try { fs.copyFileSync(revokedFile, backup) } catch { backup = null }
       }
@@ -1449,6 +1463,8 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       const result = service.recoverRevocation(body ?? {})
+      // 非维护态调用是状态冲突（409），不是参数错误。
+      if (result?.ok === false && result.code === 'REVOCATION_STORE_NOT_IN_MAINTENANCE') return json(result, 409)
       return json(result, result?.ok === false ? 400 : 200)
     })
     route('/vpe-status', ['GET'], async () => json(
