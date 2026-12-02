@@ -13,6 +13,13 @@ function syncSleep(ms) {
 /**
  * Atomically write UTF-8 text via exclusive temp file + rename.
  * Supports optional beforeRename hook (e.g. lock.assert()) and fsImpl injection.
+ *
+ * The beforeRename hook runs **before every rename attempt**, not once before the
+ * retry loop. Windows transient rename failures (EPERM/EBUSY/EACCES) can stretch
+ * the window between the lock check and the commit; re-validating on each attempt
+ * keeps "we still hold the writer lock" true at the moment of every commit. If the
+ * hook throws — the lock was taken over or released — the temp file is removed and
+ * the error propagates, so the target file keeps its previous complete content.
  */
 export function writeFileAtomicSync(
   file,
@@ -38,9 +45,11 @@ export function writeFileAtomicSync(
     } finally {
       fsImpl.closeSync(fd)
     }
-    if (typeof beforeRename === 'function') beforeRename()
     let lastErr
     for (let i = 0; i <= retries; i += 1) {
+      // Re-validate immediately before each commit attempt: a retry may have
+      // outlived our lock, and committing then would overwrite another writer.
+      if (typeof beforeRename === 'function') beforeRename()
       try {
         fsImpl.renameSync(tmp, file)
         return

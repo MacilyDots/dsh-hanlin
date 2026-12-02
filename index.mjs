@@ -145,17 +145,76 @@ export function apply(ctx, config = {}) {
     maintenanceVerifier,
   })
   const revokedFile = path.join(dataDir, 'revoked-sessions.json')
-  const revoked = (() => {
+  // 撤权状态只有两种合法形态：可信的集合（含「首次运行、文件尚不存在」的空集），
+  // 或「不可信」。绝不允许读取/解析失败退化成空集——那等于把所有已撤权会话重新放行。
+  // 首次无文件 ≠ 已有文件损坏：前者是正常初始状态，后者必须 fail-closed。
+  const revocationLoad = (() => {
+    let raw
     try {
-      const parsed = JSON.parse(fs.readFileSync(revokedFile, 'utf8'))
-      const list = Array.isArray(parsed?.sessions) ? parsed.sessions.filter((s) => typeof s === 'string' && s) : []
-      return new Set(list)
-    } catch {
-      return new Set()
+      raw = fs.readFileSync(revokedFile, 'utf8')
+    } catch (e) {
+      if (e?.code === 'ENOENT') {
+        return { ok: true, sessions: new Set(), firstRun: true, code: null, detail: null }
+      }
+      return {
+        ok: false, sessions: new Set(), firstRun: false,
+        code: 'REVOCATION_STORE_UNREADABLE', detail: e?.code ?? String(e?.message ?? e),
+      }
     }
+    let parsed
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return {
+        ok: false, sessions: new Set(), firstRun: false,
+        code: 'REVOCATION_STORE_CORRUPT', detail: 'JSON 解析失败',
+      }
+    }
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.sessions)) {
+      return {
+        ok: false, sessions: new Set(), firstRun: false,
+        code: 'REVOCATION_STORE_INVALID', detail: '缺少 sessions 数组',
+      }
+    }
+    const badType = parsed.sessions.filter((s) => typeof s !== 'string' || !s).length
+    if (badType > 0) {
+      return {
+        ok: false, sessions: new Set(), firstRun: false,
+        code: 'REVOCATION_STORE_INVALID', detail: `含 ${badType} 条非法会话 id`,
+      }
+    }
+    if (parsed.version !== undefined && parsed.version !== 1) {
+      return {
+        ok: false, sessions: new Set(), firstRun: false,
+        code: 'REVOCATION_STORE_UNSUPPORTED', detail: `version=${String(parsed.version)}`,
+      }
+    }
+    return { ok: true, sessions: new Set(parsed.sessions), firstRun: false, code: null, detail: null }
   })()
+  const revoked = revocationLoad.sessions
+  // ready = 撤权集合可信；failed = 不可信，此时一律不放行（停止相关会话的记忆交付）。
+  let revocationState = revocationLoad.ok ? 'ready' : 'failed'
+  let revocationError = revocationLoad.ok ? null : { code: revocationLoad.code, detail: revocationLoad.detail }
+  const revocationDiagnostic = () => ({
+    store: 'revoked-sessions.json',
+    state: revocationState,
+    firstRun: revocationLoad.firstRun === true,
+    revokedCount: revoked.size,
+    ...(revocationError ? { code: revocationError.code, detail: revocationError.detail } : {}),
+    ...(revocationState === 'failed'
+      ? { effect: 'fail-closed：撤权状态不可信，记忆交付与写入已停止；需人工修复该文件或调用 revoke 覆盖' }
+      : {}),
+  })
   const persistRevoked = () => {
+    // 覆盖前先备份损坏文件，避免丢证据也避免把损坏结构永久留在原地。
+    if (revocationState === 'failed') {
+      const backup = `${revokedFile}.corrupt-${Date.now()}`
+      try { fs.copyFileSync(revokedFile, backup) } catch {}
+    }
     writeFileAtomicSync(revokedFile, `${JSON.stringify({ version: 1, sessions: [...revoked] }, null, 2)}\n`, { mode: 0o600 })
+    // 写入成功后磁盘状态与内存一致，撤权集合重新可信。
+    revocationState = 'ready'
+    revocationError = null
   }
   // LIFECYCLE: disposal is a hard fence. Tools and service reads must not use the
   // closed store after the host unloads this plugin; late callbacks return CLOSED.
@@ -166,8 +225,13 @@ export function apply(ctx, config = {}) {
   const disposers = []
 
   const closed = () => ({ ok: false, code: 'CLOSED' })
-  const isAuthorized = (sessionId) => !revoked.has(sessionId)
-    && !(typeof config.revocationFile === 'string' && config.revocationFile && fs.existsSync(config.revocationFile))
+  // fail-closed：撤权状态不可信（读取/解析失败、结构异常、版本不支持）时一律不放行。
+  // 宁可停止记忆交付并报出可诊断状态，也不把可能已撤权的会话重新放行。
+  const isAuthorized = (sessionId) => {
+    if (revocationState !== 'ready') return false
+    return !revoked.has(sessionId)
+      && !(typeof config.revocationFile === 'string' && config.revocationFile && fs.existsSync(config.revocationFile))
+  }
   const UI_TOKEN = Symbol('hanlin-ui-local')
   const uiTrusted = Object.freeze({ actor: 'user', confirmed: true, sessionId: 'ui:local', __ui: UI_TOKEN })
   const trustedWriteGate = (trusted) => {
@@ -336,6 +400,7 @@ export function apply(ctx, config = {}) {
           ok: true, enabled: true, stats: amc.stats(),
           capture: capture ? capture.stats() : null,
           induction: config.amc.induction?.enabled === true,
+          revocation: revocationDiagnostic(),
           revocationContract: REVOCATION_CONTRACT,
         }
       },
@@ -649,7 +714,13 @@ export function apply(ctx, config = {}) {
     serviceId: `hanlin:${dataDir}`,
     status() {
       if (disposed) return closed()
-      return { ok: true, ...store.snapshot(), uiEnabled, mode: config.memoryMode ?? 'builtin' }
+      return {
+        ok: true,
+        ...store.snapshot(),
+        uiEnabled,
+        mode: config.memoryMode ?? 'builtin',
+        revocation: revocationDiagnostic(),
+      }
     },
     list(trusted = {}, query = {}) {
       if (disposed) return closed()
@@ -788,11 +859,31 @@ export function apply(ctx, config = {}) {
       if (disposed) return closed()
       if (typeof sessionId !== 'string' || !sessionId.trim()) return { ok: false, code: 'INVALID_SESSION' }
       const sid = sessionId.trim()
+      // 内存先生效：即便写盘失败，本进程内该会话的记忆交付已经停止，不能回退。
       revoked.add(sid)
       handoffs.delete(sid)
       amc?.revoke(sid)
-      persistRevoked()
-      return { ok: true, sessionId: sid, persisted: true, revocationContract: REVOCATION_CONTRACT }
+      let persisted = true
+      let persistError = null
+      try {
+        persistRevoked()
+      } catch (e) {
+        persisted = false
+        persistError = e?.code ?? String(e?.message ?? e)
+      }
+      return {
+        ok: true,
+        sessionId: sid,
+        persisted,
+        inProcessActive: true,
+        ...(persisted
+          ? {}
+          : {
+            persistError,
+            warning: '本进程已拦截该会话的记忆交付，但撤权状态尚未持久化；重启后该撤权会丢失，需修复写盘后重试。',
+          }),
+        revocationContract: REVOCATION_CONTRACT,
+      }
     },
     // 紧急暂停/恢复的服务入口：headless 宿主没有 connection/HTTP 层，
     // 路由 /pause 与 /resume 不可达；把同一状态暴露成公开服务方法，
@@ -1267,11 +1358,13 @@ export function apply(ctx, config = {}) {
     })
 
     // 把只读诊断与紧急开关暴露给本机 UI。
-    route('/amc-status', ['GET'], async () => json(
-      amc
-        ? { ok: true, paused, ...amc.stats(), revocationContract: REVOCATION_CONTRACT }
-        : { ok: false, code: 'AMC_DISABLED', paused, revocationContract: REVOCATION_CONTRACT },
-    ))
+    route('/amc-status', ['GET'], async () => json({
+      ...(amc
+        ? { ok: true, paused, ...amc.stats() }
+        : { ok: false, code: 'AMC_DISABLED', paused }),
+      revocationContract: REVOCATION_CONTRACT,
+      revocation: revocationDiagnostic(),
+    }))
     route('/revoke', ['POST'], async (request) => {
       const body = await readBody(request)
       const denied = requireConfirm(body)
