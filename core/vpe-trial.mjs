@@ -75,12 +75,16 @@ export function assessVerified({ store, current, ctx, validator }) {
     if (validator.result !== 'pass') return { ok: false, code: 'UNKNOWN_RESULT', verdict }
   }
 
-  // 4) 执行期授权（E06 T3）：批准范围来自登记时冻结的 allowedActions（可信配置），
-  //    实际动作来自宿主 tool/call 事件。任一侧缺失都按未知处理，不得晋升。
+  // 4) 执行期授权（E06 T3）：先确认观测完整，再比对批准范围。
+  //    「没观测到动作」不等于「没有越权动作」：无订阅、跨进程重启、触顶截断都必须按未知处理。
+  const observed = current.executionObservation
+  if (!observed || observed.complete !== true) {
+    return { ok: false, code: 'EXECUTION_SCOPE_UNVERIFIABLE', verdict, observation: observed ?? null }
+  }
   const allowed = Array.isArray(current.authorized?.allowedActions) ? current.authorized.allowedActions : null
-  if (!allowed) return { ok: false, code: 'EXECUTION_SCOPE_UNVERIFIABLE', verdict }
+  if (!allowed) return { ok: false, code: 'EXECUTION_SCOPE_UNVERIFIABLE', verdict, observation: observed }
   const executed = Array.isArray(current.executedActions) ? current.executedActions : null
-  if (!executed) return { ok: false, code: 'EXECUTION_SCOPE_UNVERIFIABLE', verdict }
+  if (!executed) return { ok: false, code: 'EXECUTION_SCOPE_UNVERIFIABLE', verdict, observation: observed }
   const outside = [...new Set(executed
     .map((a) => (typeof a === 'string' ? a : String(a?.name ?? '')))
     .filter((name) => name && !allowed.includes(name)))]
@@ -138,7 +142,7 @@ export function recordRetrieval({ store, entry, taskId, runId, environment, clai
   return store.addRow(row, { gate, reason: 'retrieval' })
 }
 
-export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, validator, claim, executedActions, reason }) {
+export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, validator, claim, executedActions, executionObservation, reason }) {
   const ctx = requireTrusted(ctxInput)
   if (!TRIAL_STATES.includes(to)) throw vpeFail('INVALID', '未知试用状态')
   const current = store.getRow(id)
@@ -183,6 +187,13 @@ export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, v
           : { name: String(a?.name ?? ''), callId: a?.callId ?? null, at: a?.at ?? null }))
         : current.executedActions)
       : current.executedActions,
+    // 观测完整性只在记录结果时固化一次。complete=false 表示「不知道有没有越权动作」，
+    // 与「确实没有动作」是两件事，晋升端必须区分。
+    executionObservation: to === 'outcome_recorded'
+      ? (executionObservation && typeof executionObservation === 'object'
+        ? { ...executionObservation }
+        : current.executionObservation)
+      : current.executionObservation,
     // 结束时间与 startedAt 一起界定动作归属窗口。
     endedAt: to === 'outcome_recorded' ? Date.now() : current.endedAt,
     history: [...(current.history ?? []), { from, to, at: Date.now(), actor: ctx.actor, reason: String(reason ?? '').slice(0, 160) }],
