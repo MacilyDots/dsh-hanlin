@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { openExperienceStore } from '../core/vpe-experience.mjs'
 import { assessVerified, recordRetrieval } from '../core/vpe-trial.mjs'
-import { adjudicate } from '../core/vpe-receipts.mjs'
+import { adjudicate, submitReceipt } from '../core/vpe-receipts.mjs'
 import { bindingOf } from '../core/vpe-common.mjs'
 import { userGate } from '../core/policy.mjs'
 
@@ -43,7 +43,7 @@ function makeEntry(id) {
 }
 
 // 构造 store + 可裁决的 trial
-function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBinding = true, allowedActions = ['pwsh', 'read'], executedActions = [{ name: 'pwsh', callId: 'c1', at: 1 }] } = {}) {
+function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBinding = true, allowedActions = ['pwsh', 'read'], executedActions = [{ name: 'pwsh', callId: 'c1', at: 1 }], executionObservation = { complete: true, reason: 'OBSERVED', count: 1, truncated: false }, withObservation = true } = {}) {
   const store = fresh()
   const entry = makeEntry('mem-e06-bind')
   const added = store.addExperience({ entry }, { gate: GATE })
@@ -53,7 +53,7 @@ function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBind
     id: 'receipt-bind', type: 'receipt', claimId: claim.claimId,
     taskId: claim.taskId, executionId: claim.executionId, environment: claim.environment,
     conditions: [...claim.conditions], grade: 'G3-O', requestedGrade: 'G3-O',
-    result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+    result: 'pass', independent: true, artifactHash: 'a'.repeat(64), validatorAttested: true,
     validator: receiptValidator ? {
       validatorId: receiptValidator.validatorId,
       validatorVersion: receiptValidator.validatorVersion,
@@ -73,6 +73,7 @@ function scenario({ bindingValidator = tri(), receiptValidator = tri(), withBind
     ...(withBinding ? { validatorBinding: bindingValidator } : {}),
     authorized: { sessionId: 's-e06', seq: 5, visibleProjects: ['proj-e06'], allowedActions: allowedActions },
     executedActions: executedActions,
+    ...(withObservation ? { executionObservation } : {}),
   }
   return { store, current, claim }
 }
@@ -163,7 +164,7 @@ try {
       id: 'receipt-full', type: 'receipt', claimId: claim.claimId,
       taskId: claim.taskId, executionId: claim.executionId, environment: claim.environment,
       conditions: [...claim.conditions], grade: 'G3-O', requestedGrade: 'G3-O',
-      result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+      result: 'pass', independent: true, artifactHash: 'a'.repeat(64), validatorAttested: true,
       validator: { validatorId: 'val-e06', validatorVersion: '1', validatorConfigHash: CFG },
       validatorResult: 'pass', attestor: null, downgrade: null,
       actor: 'user', sessionId: 's-e06', seq: 5,
@@ -174,6 +175,7 @@ try {
       ...rec.row, state: 'outcome_recorded', outcome: 'success', taskOutcome: 'success',
       experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
       executedActions: [{ name: 'pwsh', callId: 'c9', at: 1 }],
+      executionObservation: { complete: true, reason: 'OBSERVED', count: 1, truncated: false },
     }
     const r = assessVerified({ store, current, ctx: CTX, validator: tri() })
     results.V6_full_chain_promotes = {
@@ -198,7 +200,7 @@ try {
       id: 'receipt-unbound', type: 'receipt', claimId: claim.claimId,
       taskId: claim.taskId, executionId: claim.executionId, environment: claim.environment,
       conditions: [...claim.conditions], grade: 'G3-O', requestedGrade: 'G3-O',
-      result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+      result: 'pass', independent: true, artifactHash: 'a'.repeat(64), validatorAttested: true,
       validator: { validatorId: 'val-e06', validatorVersion: '1', validatorConfigHash: CFG },
       validatorResult: 'pass', attestor: null, downgrade: null,
       actor: 'user', sessionId: 's-e06', seq: 5,
@@ -208,6 +210,7 @@ try {
     const current = {
       ...rec.row, state: 'outcome_recorded', outcome: 'success', taskOutcome: 'success',
       experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
+      executionObservation: { complete: true, reason: 'OBSERVED', count: 0, truncated: false },
     }
     const r = assessVerified({ store, current, ctx: CTX })
     results.V7_unbound_registered_but_blocked = {
@@ -274,6 +277,115 @@ try {
       pass: a.ok === true && second === 'TRIAL_IN_PROGRESS',
       firstOk: a.ok, secondCode: second,
     }
+    store.close()
+  }
+  // V13 完全缺观测记录：与「零动作」不同，必须拒绝
+  {
+    const { store, current } = scenario({ withObservation: false })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V13_no_observation_blocks = { pass: r.ok === false && r.code === 'EXECUTION_SCOPE_UNVERIFIABLE', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V14 截断：观测不完整
+  {
+    const { store, current } = scenario({ executionObservation: { complete: false, reason: 'TRUNCATED', count: 500, truncated: true } })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V14_truncated_blocks = { pass: r.ok === false && r.code === 'EXECUTION_SCOPE_UNVERIFIABLE', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V15 跨进程重启：本进程没看到试用开始后的动作
+  {
+    const { store, current } = scenario({ executionObservation: { complete: false, reason: 'PROCESS_RESTARTED', count: 0, truncated: false } })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V15_restarted_blocks = { pass: r.ok === false && r.code === 'EXECUTION_SCOPE_UNVERIFIABLE', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V16 无订阅：采集根本没接通
+  {
+    const { store, current } = scenario({ executionObservation: { complete: false, reason: 'NO_SUBSCRIPTION', count: 0, truncated: false } })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V16_no_subscription_blocks = { pass: r.ok === false && r.code === 'EXECUTION_SCOPE_UNVERIFIABLE', code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+
+  // V17 合法零动作：观测完整且确实没调工具
+  {
+    const { store, current } = scenario({ executedActions: [], executionObservation: { complete: true, reason: 'OBSERVED', count: 0, truncated: false } })
+    const r = assessVerified({ store, current, ctx: CTX })
+    results.V17_observed_zero_actions_promotes = { pass: r.ok === true, code: r.ok ? 'OK' : r.code }
+    store.close()
+  }
+  // V18 自报回执不能升为 G3-O：没有宿主 validatorAttestor 时降级为 G3-A，不构成客观证据
+  {
+    const store = fresh()
+    const ctxNoAttest = { actor: 'user', confirmed: true, seq: 1, visibleProjects: ['proj-e06'], projectId: 'proj-e06' }
+    const claim = { claimId: 'claim-att', taskId: 'task-att', executionId: 'run-att', environment: 'local-sandbox', conditions: ['baseline'] }
+    const r = submitReceipt({
+      store, claim,
+      input: {
+        grade: 'G3-O', result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+        validator: { validatorId: 'val-e06', validatorVersion: '1', validatorConfigHash: CFG },
+      },
+      ctx: ctxNoAttest, gate: GATE,
+    })
+    const verdict = adjudicate(claim, store.rows('receipt'))
+    results.V18_self_reported_receipt_downgraded = {
+      pass: r.ok === true && r.receipt.grade === 'G3-A'
+        && r.receipt.downgrade === 'VALIDATOR_UNATTESTED'
+        && r.receipt.validatorAttested === false
+        && verdict.verdict === 'unverified',
+      grade: r.receipt?.grade, downgrade: r.receipt?.downgrade,
+      attested: r.receipt?.validatorAttested, verdict: verdict.verdict, reason: verdict.reason,
+    }
+    store.close()
+  }
+
+  // V19 宿主证明过的回执才升为 G3-O，且回执 validator 用的是证明里那份三元组
+  {
+    const store = fresh()
+    const attested = { validatorId: 'val-e06', validatorVersion: '1', validatorConfigHash: CFG }
+    const ctxAttest = {
+      actor: 'user', confirmed: true, seq: 1, visibleProjects: ['proj-e06'], projectId: 'proj-e06',
+      validatorAttestor: { id: 'host-attestor', at: Date.now(), validator: { ...attested } },
+    }
+    const claim = { claimId: 'claim-att2', taskId: 'task-att2', executionId: 'run-att2', environment: 'local-sandbox', conditions: ['baseline'] }
+    const r = submitReceipt({
+      store, claim,
+      input: {
+        grade: 'G3-O', result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+        validator: { ...attested },
+      },
+      ctx: ctxAttest, gate: GATE,
+    })
+    const verdict = adjudicate(claim, store.rows('receipt'))
+    results.V19_attested_receipt_accepted = {
+      pass: r.ok === true && r.receipt.grade === 'G3-O' && r.receipt.validatorAttested === true
+        && r.receipt.validator?.validatorId === 'val-e06' && verdict.verdict === 'verified',
+      grade: r.receipt?.grade, attested: r.receipt?.validatorAttested, verdict: verdict.verdict,
+    }
+    store.close()
+  }
+
+  // V20 声称的 validator 与宿主证明的不一致：拒绝写入
+  {
+    const store = fresh()
+    const ctxAttest = {
+      actor: 'user', confirmed: true, seq: 1, visibleProjects: ['proj-e06'], projectId: 'proj-e06',
+      validatorAttestor: { id: 'host-attestor', at: Date.now(), validator: { validatorId: 'val-e06', validatorVersion: '1', validatorConfigHash: CFG } },
+    }
+    const claim = { claimId: 'claim-att3', taskId: 'task-att3', executionId: 'run-att3', environment: 'local-sandbox', conditions: ['baseline'] }
+    const r = submitReceipt({
+      store, claim,
+      input: {
+        grade: 'G3-O', result: 'pass', independent: true, artifactHash: 'a'.repeat(64),
+        validator: { validatorId: 'val-OTHER', validatorVersion: '9', validatorConfigHash: 'd'.repeat(64) },
+      },
+      ctx: ctxAttest, gate: GATE,
+    })
+    results.V20_validator_mismatch_rejected = { pass: r.ok === false && r.code === 'VALIDATOR_MISMATCH', code: r.code ?? 'OK' }
     store.close()
   }
 } finally {
