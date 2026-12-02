@@ -624,10 +624,15 @@ export function apply(ctx, config = {}) {
         if (!experienceStore) return unavailable()
         const ctx = vpeCtx(trusted)
         if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
-        // 记录结果时把本会话已收集的执行动作固化进 trial；调用方不能自报这份记录。
-        const executed = input.to === 'outcome_recorded'
-          ? [...(executedActions.get(ctx.sessionId) ?? [])]
-          : undefined
+        // 记录结果时把本会话在本次试用存续期内观测到的动作固化进 trial。
+        // 窗口起点取 trial.startedAt：早于登记的动作不属于本次试用。调用方不能自报这份记录。
+        let executed
+        if (input.to === 'outcome_recorded') {
+          const row = experienceStore.getRow(input.id)
+          const startAt = Number.isSafeInteger(row?.startedAt) ? row.startedAt : 0
+          executed = (executedActions.get(ctx.sessionId) ?? [])
+            .filter((a) => Number.isSafeInteger(a?.at) && a.at >= startAt)
+        }
         return transitionTrial({
           store: experienceStore, ...input, executedActions: executed, ctx, gate: vpeGate,
         })
