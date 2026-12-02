@@ -79,6 +79,17 @@ export function trustedContext(input) {
     && Number.isSafeInteger(input.hostAttestor.at)) {
     out.hostAttestor = { id: input.hostAttestor.id, at: input.hostAttestor.at }
   }
+  // 客观证据的验证器执行证明同样只能来自宿主。请求体自报的 validator 不被采信为
+  // 「这个验证器确实跑过」的证据，它只是一份声称。
+  if (input.validatorAttestor && typeof input.validatorAttestor.id === 'string' && input.validatorAttestor.id
+    && Number.isSafeInteger(input.validatorAttestor.at)
+    && input.validatorAttestor.validator && typeof input.validatorAttestor.validator === 'object') {
+    out.validatorAttestor = {
+      id: input.validatorAttestor.id,
+      at: input.validatorAttestor.at,
+      validator: { ...input.validatorAttestor.validator },
+    }
+  }
   return out
 }
 
