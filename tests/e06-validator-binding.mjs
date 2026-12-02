@@ -250,6 +250,32 @@ try {
     results.V11_no_actions_allowed_none = { pass: r.ok === true, code: r.ok ? 'OK' : r.code }
     store.close()
   }
+  // V12 同一会话已有未结束试用：拒绝登记，避免动作无法唯一归属
+  {
+    const store = fresh()
+    const entry = makeEntry('mem-e06-overlap')
+    store.addExperience({ entry }, { gate: GATE })
+    const mk = (tag) => ({
+      claimId: `claim-${tag}`, taskId: `task-${tag}`, executionId: `run-${tag}`,
+      environment: 'local-sandbox', conditions: ['baseline'],
+    })
+    const a = recordRetrieval({
+      store, entry, taskId: 'task-a', runId: 'run-a', environment: 'local-sandbox',
+      claim: mk('a'), validator: tri(), allowedActions: ['pwsh'], ctx: CTX, gate: GATE,
+    })
+    let second = null
+    try {
+      recordRetrieval({
+        store, entry, taskId: 'task-b', runId: 'run-b', environment: 'local-sandbox',
+        claim: mk('b'), validator: tri(), allowedActions: ['pwsh'], ctx: CTX, gate: GATE,
+      })
+    } catch (e) { second = e?.code ?? 'THREW' }
+    results.V12_trial_in_progress = {
+      pass: a.ok === true && second === 'TRIAL_IN_PROGRESS',
+      firstOk: a.ok, secondCode: second,
+    }
+    store.close()
+  }
 } finally {
   for (const d of dirs) { try { fs.rmSync(d, { recursive: true, force: true }) } catch {} }
 }

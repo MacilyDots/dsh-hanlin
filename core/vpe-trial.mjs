@@ -104,6 +104,18 @@ export function recordRetrieval({ store, entry, taskId, runId, environment, clai
   const existing = store.getRow(id)
   // 同一试用的重试沿用首次绑定：命中既有记录就直接返回，绝不改绑。
   if (existing) return { ok: true, duplicate: true, row: existing }
+  // 归属唯一性：tool/call 是会话级事件，没有 run 标识。若同一会话存在另一个未结束的
+  // 试用，就无法把它归属到某一次执行。这里直接拒绝登记，而不是事后猜测。
+  const activeInSession = store.rows('trial').filter((r) => r
+    && r.id !== id
+    && r.authorized?.sessionId === ctx.sessionId
+    && !Number.isSafeInteger(r.endedAt)
+    && r.state !== 'verified'
+    && r.state !== 'invalid')
+  if (activeInSession.length > 0) {
+    throw vpeFail('TRIAL_IN_PROGRESS', '同一会话已有未结束的试用，无法唯一归属执行动作')
+  }
+  const startedAt = Date.now()
   // 任务开始时冻结期望验证器三元组。调用方应传入受控配置指定的验证器；
   // 拿不到合法三元组时绑定为空，该试用仍可读取，但晋升会被 VALIDATOR_BINDING_MISSING 拒绝。
   const validatorBinding = validatorTriple(validator)
@@ -111,6 +123,7 @@ export function recordRetrieval({ store, entry, taskId, runId, environment, clai
   const allowed = Array.isArray(allowedActions) ? [...new Set(allowedActions.map(String))] : null
   const row = {
     id, type: 'trial', state: 'retrieved', taskId, runId, environment,
+    startedAt,
     experienceId: g1.row.id, entryId: entry.id,
     experienceVersion: { revision: binding.revision, contentHash: binding.contentHash },
     validatorBinding,
@@ -170,6 +183,8 @@ export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, v
           : { name: String(a?.name ?? ''), callId: a?.callId ?? null, at: a?.at ?? null }))
         : current.executedActions)
       : current.executedActions,
+    // 结束时间与 startedAt 一起界定动作归属窗口。
+    endedAt: to === 'outcome_recorded' ? Date.now() : current.endedAt,
     history: [...(current.history ?? []), { from, to, at: Date.now(), actor: ctx.actor, reason: String(reason ?? '').slice(0, 160) }],
   }
   return store.updateRow(id, next, { gate, reason: `trial:${from}->${to}` })
