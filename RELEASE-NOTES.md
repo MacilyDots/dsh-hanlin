@@ -1,8 +1,8 @@
-# dsh-hanlin v0.4.1
+# dsh-hanlin v0.4.2
 
-本版最重要的变化是撤权文件损坏时 fail-closed：进入 `failed` 维护态后，全部会话停止记忆交付；普通 `/revoke` 在维护态被拒，`/revoke-recover` 仅能在维护态通过 `confirm` 与完整清单恢复。撤权入口目前仅提供 API，客户端 UI 入口待交付。
+本版是一次仓库清理：修复十项审计缺陷，删除 23 条经证实的死代码。最重要的变化是**撤权现在也覆盖读接口**——会话被撤权后，`list/search/checkup/detail/asOf/getRuleSnapshot` 不再返回其记忆。同时修正了「接口报成功但写入不可见」「交接单装载成功但不注入」「普通修订把 M3 决策降级为 M2 事实」三条路径。撤权入口仍为 API-only，客户端 UI 入口待交付。
 
-完整的 v0.4.1 变更清单见 [CHANGELOG.md](CHANGELOG.md#041)。
+完整的 v0.4.2 变更清单见 [CHANGELOG.md](CHANGELOG.md#042)。
 
 ## 安全边界
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.2
+
+本版是一次仓库清理的结果：修复十项审计缺陷，删除经证实无用的死代码，同步文档。撤权口径仍为 **API-only**（UI 入口未实现）。
+
+### 修复
+
+- **撤权覆盖读接口**：`service.list/search/checkup/detail/asOf/getRuleSnapshot` 此前只校验调用方的 `actor/confirmed`，会话被撤权后仍可读取自己的记忆。新增读口授权门：UI 走独立 token，任何携带 `sessionId` 的请求必须通过 `isAuthorized()`。
+- **AMC 撤权与服务撤权合并**：`hanlinAmc.revoke()` 原只写 AMC 控制器私有集合，主服务的授权状态、持久化撤权记录与交接单清理均不改变，等于「接口报成功但撤权没生效」。现统一委托 `service.revoke()`。
+- **无项目写入不再静默丢失**：`projectRoots` 为空时 `POST /entry` 曾写入 `projectId:null` 并返回 200 `ok:true`，而该条目被 `visibleTo()` 与全部检索路径排除。现返回 400 `NO_PROJECT_REGISTERED`。
+- **普通修订保留原语义**：`POST /supersede` 曾为 `layer`/`kind`/`projectId` 兜底（M2 / Fact / 首个注册项目），只改正文就会把 M3 Decision 降为 M2 Fact，甚至跨项目搬移。现只应用显式传入的字段。`openMemoryStore().supersede()` 同时修正为沿用原条目的 `projectId/scope/sessionId/source`——此前即使路由正确也无法继承。
+- **交接单拒绝未注册项目**：导出与装载曾接受未注册 cwd 派生的 `cwd:<path>` 作用域，而装配阶段明确拒绝该类项目，导致装载报 `ok:true, carried>0` 但注入为空。两处入口现返回 `PROJECT_NOT_REGISTERED`。
+- **装配期丢弃可观察**：每轮装配重验产生的 `dropped` 原因此前被丢弃，来源失效后使用者只看到少了几项。现记录最近一次装配结果，经 `handoffStatus().lastAssembly` 暴露。
+- **handoff 路由状态码**：三条交接单路由失败时返回 HTTP 200，现按错误类型返回 4xx。
+- **外部 kill-switch 可诊断**：配置 `revocationFile` 且文件存在时授权被全局拒绝，但诊断仍报 `state:ready, revokedCount:0`。现输出 `externalKillSwitch{configured,present,path}`。
+
+### 变更
+
+- 删除 23 条经全仓检索证实的死代码，净删 211 行，`core` 导出由 154 降为 141。其中最大一项是从未被调用的 104 行四段预算编译器 `compileContext`；同文件的 `estimateTokens` 与 `neutralizeInstructionLike` 保留（AMC 在用）。默认关闭的 AMC/VPE 路径、Bridge v1 契约与测试、宿主兼容分支、评测夹具与公开契约文档全部保留。
+- 新增 `npm test`：`scripts/run-tests.mjs` 逐平台无关地执行 `tests/*.mjs`，遇首个失败即停。`packaged-boot` 需要已解包目录（`DSH_TEST_PACKAGE`），未提供时显式跳过并报告。
+- README 中英文两版同步到 0.4.2 行为，补齐管理 API 与撤权说明；`RELEASE-NOTES` 顶部改为摘要加 CHANGELOG 链接，不再逐条重复。
+
+### 安全
+
+- **AMC-HOST-P0-01（OPEN）**：L1「停止新注入」已通过隔离宿主请求级证据验证；宿主仍在后续请求中重发历史内容，已发送给 provider 的数据无法本地撤回。本版不声称关闭该项。
+- 撤权范围本版扩展到读接口。UI 撤权入口仍未实现，客户端只展示 `revocationContract.notice`。
+
+### 兼容
+
+- Bridge Contract v1 未变；`memory.json` 与 `experience.json` 结构未变，0.4.1 数据可直接读取。
+- 新增回归 `tests/cleanup-01-regressions.mjs`（10 例），每条都能区分修复前后。
+
 ## 0.4.1
 
 ### 修复
