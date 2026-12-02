@@ -23,6 +23,17 @@
 
 ---
 
+## v0.4.1 更新
+
+### 撤权 fail-closed
+- `revoked-sessions.json` 损坏、不可读、结构异常或版本不支持时进入 `failed` 维护态，**全部会话停止记忆交付**；首次运行且文件尚不存在仍视为合法空撤权集。
+- `failed` 维护态下普通 `/revoke` 被拒，路由返回 `409`，不写盘、不改变状态。
+- `/revoke-recover` 仅在维护态可用，需显式 `confirm` 与完整撤权清单；不在维护态时路由返回 `409`。清空清单还需显式确认数据丢失。
+- 撤权入口目前仅提供管理 API，客户端 UI 入口待交付。
+
+### 边界
+- `AMC-HOST-P0-01`（OPEN）：宿主仍可能重发历史内容与压缩摘要中的旧记忆；历史重发问题尚未解决。
+
 ## v0.4.0 更新
 
 ### 1. 显式交接单（跨会话续接）
@@ -212,6 +223,8 @@
 | `GET /api/dsh-hanlin/list` | 列表与筛选（支持 `q=<mem-id>` 精确反查）。 |
 | `POST /api/dsh-hanlin/entry` / `verify` / `verify-batch` / `batch` | 确认、批量处理（`verify`/`reject`/`archive`）及显式创建条目。 |
 | `POST /api/dsh-hanlin/reject` / `restore` / `archive` / `supersede` / `lock` | 拒绝、恢复、归档、版本替代与锁定（写操作均需 `confirm`）。 |
+| `POST /api/dsh-hanlin/revoke` | 撤销指定会话的记忆交付；维护态返回 `409`。 |
+| `POST /api/dsh-hanlin/revoke-recover` | 仅维护态可用，需 `confirm` 与完整清单；非维护态返回 `409`。 |
 | `POST /api/dsh-hanlin/pause` / `resume` | 免重启紧急暂停/恢复 AMC 自动采集与注入（需 `confirm`）。 |
 
 ### 离线管理 CLI（DSH 停机维护 / 导入 / 恢复时使用）
