@@ -54,15 +54,6 @@ function adjudicate(claim, rows) {
   }
 }
 
-export function aggregateTask(claimIds, verdicts) {
-  const rows = claimIds.map((id) => verdicts.find((v) => v.claimId === id))
-  const missing = claimIds.filter((id, i) => !rows[i])
-  const notVerified = rows.filter((v) => v && v.verdict !== 'verified').map((v) => v.claimId)
-  if (missing.length) return { verdict: 'task-unknown', scope: 'task', missing }
-  if (notVerified.length) return { verdict: 'task-not-verified', scope: 'task', pending: notVerified }
-  return { verdict: 'task-verified', scope: 'task' }
-}
-
 /**
  * 提交回执。grade=G3-M 时，attestor 只取 ctx.hostAttestor；请求正文里的 attestor 一律忽略。
  * 身份不可核验时按契约降级为 G3-A。

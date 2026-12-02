@@ -113,27 +113,3 @@ export function induceCandidates(events = [], { now = Date.now, maxCandidates = 
 
   return out
 }
-
-/** 只把候选交给现有受控提交工具/人工审核，不做自动提交。 */
-export function candidateSubmission(candidate) {
-  if (!candidate || candidate.schema !== INDUCTION_SCHEMA) return { ok: false, code: 'INVALID_CANDIDATE' }
-  return {
-    ok: true,
-    submission: {
-      content: candidate.content, layer: 'M1', kind: candidate.kind,
-      title: candidate.title, source: { kind: 'amc-event', eventId: candidate.evidence.eventId },
-    },
-    requiresHumanReview: true,
-  }
-}
-
-/** 候选去重/冲突提示；不自动合并。 */
-export function candidateConflicts(candidates = []) {
-  const byKey = new Map()
-  for (const c of candidates) {
-    const key = `${c.layer}|${c.kind}|${c.source?.eventId ?? c.id}`
-    if (!byKey.has(key)) byKey.set(key, [])
-    byKey.get(key).push(c.id)
-  }
-  return [...byKey].filter(([, ids]) => ids.length > 1).map(([key, ids]) => ({ key, ids }))
-}

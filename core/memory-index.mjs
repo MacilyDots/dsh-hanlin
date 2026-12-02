@@ -40,16 +40,6 @@ export function buildMemoryIndex(entries, { builtAt = Date.now(), authorizationR
   return { version: INDEX_VERSION, builtAt, watermark, entryCount: entries.length, authorizationRevision, tokens, ids, edges };
 }
 
-/** 索引是否过期：条目数、最新更新时间或授权版本变了都要重建。 */
-export function indexIsStale(index, entries, { authorizationRevision } = {}) {
-  if (!index || index.version !== INDEX_VERSION) return true;
-  if (authorizationRevision !== undefined && index.authorizationRevision !== authorizationRevision) return true;
-  if (index.entryCount !== entries.length) return true;
-  let watermark = 0;
-  for (const e of entries) if (e && Number.isFinite(e.updatedAt) && e.updatedAt > watermark) watermark = e.updatedAt;
-  return watermark !== index.watermark;
-}
-
 /**
  * 查询：作用域 + 双时态 + 关键词/ID；可选一跳关系边。
  * 关系边扩展仍受作用域与授权集合约束（caller 传入的 entries 已过滤）。

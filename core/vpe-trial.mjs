@@ -122,11 +122,3 @@ export function transitionTrial({ store, id, to, ctx: ctxInput, gate, outcome, v
   }
   return store.updateRow(id, next, { gate, reason: `trial:${from}->${to}` })
 }
-
-export function invalidateTrial({ store, id, reason, ctx, gate }) {
-  const ctx2 = requireTrusted(ctx)
-  const current = store.getRow(id)
-  if (!current || current.type !== 'trial') throw vpeFail('NOT_FOUND', '试用记录不存在')
-  if (current.state === 'invalid') return { ok: true, duplicate: true, row: current }
-  return transitionTrial({ store, id, to: 'invalid', ctx: ctx2, gate, reason })
-}

@@ -1,7 +1,7 @@
 // Fixed query labels, synthetic corpus and CPU-only measurements.
 import fs from 'node:fs'
 import { performance } from 'node:perf_hooks'
-import { searchEntries, searchEntriesLegacy } from '../core/memory-model.mjs'
+import { searchEntriesLegacy } from '../core/memory-model.mjs'
 import { buildSearchIndex, searchWithIndex } from '../core/retrieval.mjs'
 
 const fixed = JSON.parse(fs.readFileSync(new URL('./questions.json', import.meta.url), 'utf8'))
