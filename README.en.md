@@ -23,6 +23,17 @@ Long-running AI-assisted development and research hits four recurring problems w
 
 ---
 
+## What's new in v0.4.1
+
+### Fail-closed revocation
+- If `revoked-sessions.json` is unreadable, corrupt, structurally invalid, or uses an unsupported version, Hanlin enters the `failed` maintenance state and **stops memory delivery for every session**. On first run, a missing file remains a valid empty revocation set.
+- Ordinary `/revoke` requests are rejected in the `failed` state with HTTP `409`; they do not write the file or change state.
+- `/revoke-recover` is available only in the maintenance state and requires explicit `confirm` plus a complete revocation list. It returns HTTP `409` outside maintenance. Clearing the list also requires an explicit data-loss acknowledgement.
+- Revocation is currently available through the admin API only; a client UI entry point is pending.
+
+### Boundary
+- `AMC-HOST-P0-01` (OPEN): the host may still replay old history and old memories in compaction summaries. Historical replay remains unresolved.
+
 ## What's new in v0.4.0
 
 ### 1. Explicit handoff (cross-session continuation)
@@ -211,7 +222,10 @@ When `dataDir` is empty, storage is isolated per profile; it never falls back to
 | `GET /api/dsh-hanlin/status` / `checkup` / `amc-status` / `vpe-status` | Read-only view of library status, checkup results, and AMC/VPE runtime state. |
 | `GET /api/dsh-hanlin/list` | List and filter (supports `q=<mem-id>` exact lookup). |
 | `POST /api/dsh-hanlin/entry` / `verify` / `verify-batch` / `batch` | Confirm, batch process (`verify`/`reject`/`archive`), and explicitly create entries. |
-| `POST /api/dsh-hanlin/pause` / `resume` | Emergency pause/resume of automatic capture and injection. |
+| `POST /api/dsh-hanlin/reject` / `restore` / `archive` / `supersede` / `lock` | Reject, restore, archive, supersede, and lock entries (writes require `confirm`). |
+| `POST /api/dsh-hanlin/revoke` | Revoke memory delivery for a session; returns `409` in maintenance state. |
+| `POST /api/dsh-hanlin/revoke-recover` | Available only in maintenance state and requires `confirm` plus a complete list; returns `409` outside maintenance. |
+| `POST /api/dsh-hanlin/pause` / `resume` | Emergency pause/resume of automatic capture and injection (requires `confirm`). |
 
 ### Offline admin CLI (during DSH downtime, import, or recovery)
 
@@ -225,6 +239,8 @@ node tools/manage.mjs list     --data-dir <dir> [--status candidate] [--q keywor
 node tools/manage.mjs verify   --data-dir <dir> --id <mem-id> --confirm
 node tools/manage.mjs reject   --data-dir <dir> --id <mem-id> --confirm --reason "why"
 node tools/manage.mjs restore  --data-dir <dir> --id <mem-id> --confirm
+node tools/manage.mjs lock     --data-dir <dir> --id <mem-id> --confirm
+node tools/manage.mjs archive  --data-dir <dir> --id <mem-id> --confirm
 node tools/manage.mjs checkup  --data-dir <dir>
 
 # Maintenance import (requires --maintenance --confirm and a matching HANLIN_MAINTENANCE_TOKEN)
@@ -235,13 +251,41 @@ node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance -
 
 ## Dynasty Bridge and standalone mode
 
-With `memoryMode: hanlin-service`, an external integrator accesses the same memory core through the `dsh-hanlin/bridge` contract instead of the built-in UI. See [HANLIN-BRIDGE-CONTRACT-v1.md](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md).
+Hanlin can be used in two modes. Both use the same core and authoritative data:
+
+| Mode | Caller | Requires Dynasty? |
+|---|---|---|
+| **Standalone** (default, `memoryMode: builtin`) | Model tools inside DSH, the Hanlin tab, and offline CLI | No. No Dynasty module, fabricated session, or term is needed. |
+| **Bridge v1** (`dsh-hanlin/bridge`) | An in-process adapter created by an external integrator (such as the Dynasty Chief or Censorate) | The caller supplies its own trusted authentication callback; Hanlin does not depend on the Dynasty runtime. |
+
+Permission boundaries apply to every caller:
+
+- A grant must explicitly declare `allowedCapabilities`; missing capabilities are denied, even for callers in the same process.
+- Submissions always follow `modelGate → candidate`. Bridge does not expose `verify`, `setLock`, `supersede`, `archive`, or `restore`, and has no `autoVerify` or `skipReview` switch.
+- The host grant controls term, session, and writer gates; authorization is checked both before and after writing. A term change or revocation denies the operation.
+- Only contract v1 is supported. Unknown versions return `VERSION_MISMATCH`; there is no implicit downgrade.
+
+See the [Bridge contract](https://github.com/MacilyDots/dsh-hanlin/blob/main/HANLIN-BRIDGE-CONTRACT-v1.md).
 
 ---
 
 ## Performance and scale
 
-Measured on a single local installation: 5,000 memories load, index, and retrieve without a background service; retrieval latency stays in the low-millisecond range for typical project libraries. Detailed numbers are recorded in [eval/reports/retrieval-ab.md](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md).
+The following measurements come from local `eval/` scripts (Node v24.19.0, win32 x64, synthetic corpus, zero model calls). They are measurements on a specific machine and corpus, not guarantees across environments.
+
+`node eval/run-store-perf.mjs` (real `openMemoryStore` path; 5,000 entries is the `MAX_ENTRIES` hard limit):
+
+| Memories | Engine | First query ms | Hot query p50 ms | Hot query p95 ms | Filtered query ms |
+|---:|---|---:|---:|---:|---:|
+| 100 | `lexical-v1` | 9.9 | 0.16 | 0.48 | 0.7 |
+| 1,000 | `lexical-v1` | 41.6 | 1.58 | 2.68 | 0.8 |
+| 5,000 | `lexical-v1` | 140.1 | 5.51 | 7.84 | 3.5 |
+| 100 | `bm25-v2` | 7.1 | 0.43 | 1.00 | 7.3 |
+| 1,000 | `bm25-v2` | 48.4 | 1.56 | 7.62 | 40.8 |
+| 5,000 | `bm25-v2` | 128.6 | 6.77 | 11.40 | 126.8 |
+
+- First queries include corpus-index construction; hot queries reuse the cache.
+- The 10,000-entry scale was load-tested by calling the retrieval module directly, above the single-file 5,000-entry limit. See the [retrieval evaluation report](https://github.com/MacilyDots/dsh-hanlin/blob/main/eval/reports/retrieval-ab.md).
 
 ---
 

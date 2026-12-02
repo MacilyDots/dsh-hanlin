@@ -16,7 +16,7 @@
 
 - `POST /api/dsh-hanlin/revoke`（维护态返回 409）与 `POST /api/dsh-hanlin/revoke-recover`（维护态之外返回 409）。
 - `status().revocation` 诊断（`state` / `firstRun` / `revokedCount` / `code` / `effect` / `recovery`）。
-- `tests/revocation-fail-closed.mjs`（13 例，含损坏、结构异常、版本不支持、IO 失败、维护态拒写、恢复四道门禁、恢复后重启、恢复作用域、显式清零、`ready` 下恢复被拒）。
+- `tests/revocation-fail-closed.mjs`（14 例，含损坏、结构异常、版本不支持、IO 失败、维护态拒写、恢复四道门禁、恢复后重启、恢复作用域、显式清零、`ready` 下恢复被拒）。
 - `tests/atomic-write-lock-recheck.mjs`（5 例故障注入，含「重试期间锁丢失 → 目标文件不变」）。
 
 ### 变更
@@ -39,7 +39,7 @@
 ### 新增
 
 - **显式交接单**：旧会话导出、新会话装载五项任务信息（目标/约束/已完成/下一步/已知失败），连同来源引用一起承接。装载时与每次装配时都按当前授权、当前项目与来源修订重新校验；来源缺失、失效、被替代、未批准、跨项目、项目切换或项目无法确认时停止承接。
-- **物理清理 /purge**：只删除未锁定的 invalid/rchived 条目，走维护通道原子替换并保留审计；lowOnly 只清 mc-event 自动流水账。维护校验器恒创建，VPE 关闭时仍可用。
+- **物理清理 /purge**：只删除未锁定的 invalid/archived 条目，走维护通道原子替换并保留审计；flowOnly 只清 amc-event 自动流水账。维护校验器恒创建，VPE 关闭时仍可用。
 - **修订抽屉**：可调整层级与类别；清理/删除使用组件内二次确认，确认态提供「取消」，切换筛选自动清空待确认状态。
 - 进程级外连守卫脚本（隔离实验用，非运行时功能）。
 
