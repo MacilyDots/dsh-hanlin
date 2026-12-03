@@ -68,11 +68,20 @@ const SENSITIVE_RE = new RegExp([
 ].join('|'), 'i')
 export function isSensitiveText(text) { return SENSITIVE_RE.test(String(text ?? '')) }
 
+// AMC 当前注入同时考虑已知区间的明确终点。业务历史沿用 effectiveAt。
+function systemExpired(entry, now) {
+  return Number.isSafeInteger(entry.createdAt) && entry.createdAt >= 0 && entry.validAt >= 0
+    && Number.isSafeInteger(entry.expiredAt) && entry.expiredAt >= Math.max(entry.createdAt, entry.validAt)
+    && entry.expiredAt <= now
+    && entry.invalidAt == null && entry.archivedAt == null && entry.supersededBy == null
+}
+
 export function eligible(entry, ctx, now = Date.now()) {
   if (!entry) return false
   if (['credential', 'secret', 'token'].includes(entry.source?.kind)) return false
   if (entry.status !== 'active' || entry.lifecycle !== 'Active') return false
   if (!Number.isSafeInteger(entry.validAt) || !effectiveAt(entry, now)) return false
+  if (systemExpired(entry, now)) return false
   if (!visibleTo(entry, ctx)) return false
   const verified = entry.verification
     ? entry.verification === 'Verified'
@@ -396,8 +405,7 @@ export function createAmcController({ store, config = {}, now = Date.now, author
     return false
   }
 
-  const contextOf = (assembleCtx) => {
-    const session = assembleCtx?.agent?.session ?? assembleCtx?.session ?? null
+  const contextOf = (assembleCtx, session) => {
     const header = session?.header ?? {}
     const cwd = header.cwd ?? null
     const resolved = typeof config.projectIdFor === 'function' && cwd ? config.projectIdFor(cwd) : null
@@ -462,12 +470,14 @@ export function createAmcController({ store, config = {}, now = Date.now, author
   function render(assembleCtx) {
     stats.assemblies += 1
     if (config.enabled === false) return ''
-    const ctx = contextOf(assembleCtx)
-    if (!isAllowed(ctx.sessionId)) return ''
+    const session = assembleCtx?.agent?.session ?? assembleCtx?.session
+    if (!isAllowed(session?.id)) return ''
+    const ctx = contextOf(assembleCtx, session)
     const pending = pendingQueries.get(ctx.sessionId) ?? ''
     const query = pending || latestUserText(ctx.session)
+    const at = now()
     const entries = store.all()
-    const relevant = entries.filter((e) => eligible(e, ctx, now()))
+    const relevant = entries.filter((e) => eligible(e, ctx, at))
     const memoryRevision = memoryRevisionOf(relevant)
     if (searchIndexCache.revision !== memoryRevision) {
       searchIndexCache = { revision: memoryRevision, index: buildSearchIndex(relevant) }
@@ -484,11 +494,11 @@ export function createAmcController({ store, config = {}, now = Date.now, author
       // 缓存命中仍复核稳定段 + 动态命中集的授权、revision、哈希、业务有效期。
       const stableValid = (cachedText.stable?.hits ?? []).every((h) => {
         const e = entries.find((x) => x.id === h.id)
-        return e && revisionOf(e) === h.revision && contentHash(e) === h.contentHash && eligible(e, ctx, now())
+        return e && revisionOf(e) === h.revision && contentHash(e) === h.contentHash && eligible(e, ctx, at)
       })
       const hitsValid = cachedHits.every((h) => {
         const e = entries.find((x) => x.id === h.id)
-        return e && revisionOf(e) === h.revision && contentHash(e) === h.contentHash && eligible(e, ctx, now())
+        return e && revisionOf(e) === h.revision && contentHash(e) === h.contentHash && eligible(e, ctx, at)
       })
       if (stableValid && hitsValid) {
         if (!isAllowed(ctx.sessionId)) return ''
@@ -502,7 +512,7 @@ export function createAmcController({ store, config = {}, now = Date.now, author
     }
     stats.cacheMisses += 1
     let snapshot = buildAmcSnapshot({
-      entries, ctx, query, now: now(), prefiltered: relevant, searchIndex: searchIndexCache.index,
+      entries, ctx, query, now: at, prefiltered: relevant, searchIndex: searchIndexCache.index,
       stableBudget: config.stableBudget ?? AMC_BUDGETS.p0,
       recallBudget: config.recallBudget ?? AMC_BUDGETS.p1,
       totalBudget: config.totalBudget ?? AMC_BUDGETS.total,
@@ -517,7 +527,7 @@ export function createAmcController({ store, config = {}, now = Date.now, author
       budget = { mode: 'reused', generated: false, reserved: 0, charged: 0, actual: null, hostReceipt: 'UNVERIFIED', reason: 'SAME_TEXT' }
       stats.budgetReused += 1
     } else if (sl.tokens + snapshot.tokens > cumulativeBudget) {
-      snapshot = buildAmcSnapshot({ entries, ctx, query: '', now: now(), stableBudget: config.stableBudget ?? AMC_BUDGETS.p0, totalBudget: config.totalBudget ?? AMC_BUDGETS.total, prefiltered: relevant, searchIndex: searchIndexCache.index })
+      snapshot = buildAmcSnapshot({ entries, ctx, query: '', now: at, stableBudget: config.stableBudget ?? AMC_BUDGETS.p0, totalBudget: config.totalBudget ?? AMC_BUDGETS.total, prefiltered: relevant, searchIndex: searchIndexCache.index })
       snapshot = appendVpeSection(snapshot, vpeExtras, Math.max(0, (config.totalBudget ?? AMC_BUDGETS.total) - snapshot.tokens))
       snapshot.recall.reason = 'CUMULATIVE_BUDGET_EXHAUSTED'
       stats.budgetBlocked += 1
