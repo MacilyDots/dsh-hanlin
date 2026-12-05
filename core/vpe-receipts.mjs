@@ -1,6 +1,6 @@
 // M4：G3 回执与按主张裁决。人工确认身份只取宿主认证上下文，不采信请求正文自报。
 import crypto from 'node:crypto'
-import { trustedContext, validatorTriple, vpeFail, canonicalize, sha256Hex } from './vpe-common.mjs'
+import { trustedContext, validatorTriple, validatorChanged, vpeFail, canonicalize, sha256Hex } from './vpe-common.mjs'
 
 const normConditions = (list) => (Array.isArray(list) ? [...new Set(list.map(String))].sort() : [])
 const sameBinding = (a, b) => a.taskId === b.taskId && a.executionId === b.executionId
@@ -9,6 +9,11 @@ const sameBinding = (a, b) => a.taskId === b.taskId && a.executionId === b.execu
 
 function effectiveGradeOf(grade, ctx) {
   if (grade === 'G3-M' && !ctx?.hostAttestor) return { grade: 'G3-A', downgrade: 'ATTESTOR_UNVERIFIED' }
+  // G3-O 表示「客观验证器跑过并给了结论」。这个事实必须由宿主证明；
+  // 调用方在提交参数里写的 validator 只是一份声称，不能据此升为 G3-O。
+  if (grade === 'G3-O' && !validatorTriple(ctx?.validatorAttestor?.validator)) {
+    return { grade: 'G3-A', downgrade: 'VALIDATOR_UNATTESTED' }
+  }
   return { grade, downgrade: null }
 }
 
@@ -32,7 +37,7 @@ function adjudicate(claim, rows) {
   const scoped = rows.filter((r) => r.claimId === claim.claimId)
   const inScope = scoped.filter((r) => sameBinding(r, binding))
   const outOfScope = scoped.filter((r) => !sameBinding(r, binding))
-  const o = inScope.filter((r) => r.grade === 'G3-O' && r.independent === true)
+  const o = inScope.filter((r) => r.grade === 'G3-O' && r.independent === true && r.validatorAttested === true)
   const oPass = o.filter((r) => r.result === 'pass')
   const oFail = o.filter((r) => r.result === 'fail')
   const oUnknown = o.filter((r) => r.result === 'unknown')
@@ -50,6 +55,8 @@ function adjudicate(claim, rows) {
   return {
     claimId: claim.claimId, verdict, reason, scope: 'claim',
     counts: { objectivePass: oPass.length, objectiveFail: oFail.length, objectiveUnknown: oUnknown.length, manualPass: mPass.length, agentPass: aPass.length },
+    // 参与裁决的客观通过回执：晋升时要用它们的实际验证器三元组做绑定比对。
+    objectivePassEvidence: oPass.map((r) => ({ id: r.id, validator: r.validator ?? null })),
     outOfScope: outOfScope.map((r) => r.id),
   }
 }
@@ -66,7 +73,15 @@ export function submitReceipt({ store, claim, input, ctx: ctxInput, gate }) {
     throw vpeFail('INVALID', '主张缺 claimId/task/execution/environment')
   }
   const { grade: effectiveGrade, downgrade } = effectiveGradeOf(grade, ctx)
-  if (grade === 'G3-O' && !validatorTriple(input?.validator)) {
+  // 客观证据的验证器三元组取宿主证明的那一份；调用方自报值只用来核对是否张冠李戴。
+  const attestedTriple = validatorTriple(ctx?.validatorAttestor?.validator)
+  if (grade === 'G3-O' && effectiveGrade === 'G3-O') {
+    const claimed = validatorTriple(input?.validator)
+    if (claimed && validatorChanged(claimed, attestedTriple)) {
+      return { ok: false, code: 'VALIDATOR_MISMATCH' }
+    }
+  }
+  if (grade === 'G3-O' && !attestedTriple && !validatorTriple(input?.validator)) {
     return { ok: false, code: 'VALIDATOR_MISSING' }
   }
   const artifactHash = String(input?.artifactHash ?? '')
@@ -80,7 +95,9 @@ export function submitReceipt({ store, claim, input, ctx: ctxInput, gate }) {
     conditions: normConditions(claim.conditions),
     grade: effectiveGrade, requestedGrade: grade, result: input?.result ?? 'unknown',
     independent: input?.independent === true, artifactHash: artifactHash.toLowerCase(),
-    validator: validatorTriple(input?.validator),
+    // G3-O 的 validator 只能写宿主证明的那一份；没有证明时该行不构成客观证据。
+    validator: effectiveGrade === 'G3-O' ? attestedTriple : validatorTriple(input?.validator),
+    validatorAttested: effectiveGrade === 'G3-O',
     validatorResult: input?.validator?.result ?? null,
     attestor: effectiveGrade === 'G3-M' ? ctx.hostAttestor : null,
     downgrade, actor: ctx.actor, sessionId: ctx.sessionId, seq: ctx.seq,
