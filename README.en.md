@@ -251,13 +251,15 @@ node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance -
 
 ## Versioned project memos and local read-only MCP
 
+This section applies to the source on `main`. The published v0.4.3 package does not include these features.
+
 The “Import memo” action accepts Markdown with a source ID and version. Import always creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
 
 Originals live under `imported-memos/` inside the configured Hanlin data directory. DSH routes `/import-memo`, `/supersede`, `/list`, and `/expand` and the client tab share `core/import-memo.mjs`, `core/readonly-core.mjs`, and the same memory store. Replacement requires explicit user confirmation.
 
-The package includes `mcp/stdio.mjs`, a local read-only MCP server with two tools: `hanlin_current` and `hanlin_evidence`. It exposes no write, review, or permission tools. The project ID and store directory are supplied only in the server configuration; MCP requests cannot select a project or arbitrary file. Every tool call rereads the committed `memory.json`, so a running MCP process can observe versions later committed by DSH.
+The source includes `mcp/stdio.mjs`, a local read-only MCP server with two tools: `hanlin_current` and `hanlin_evidence`. It exposes no write, review, or permission tools. The project ID and store directory are supplied only in the server configuration; MCP requests cannot select a project or arbitrary file. Every tool call rereads the committed `memory.json`, so a running MCP process can observe versions later committed by DSH.
 
-Antigravity workspace configuration (replace the `X:` placeholders with local paths; the file applies to this workspace only):
+Use the stdio configuration below in the MCP configuration entry supported by your Antigravity workspace. Replace the `X:` placeholders and project ID with your own values, then confirm the server name and project binding in the client before calling either tool.
 
 ```json
 {
