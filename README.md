@@ -250,6 +250,33 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 
 ---
 
+## 项目备忘版本与本地只读 MCP
+
+「导入备忘」支持把带来源 ID 与版本号的 Markdown 备忘导入指定项目。导入始终产生待审核候选；用户可从「翰林」页签确认该候选替代同源现行版本。每个版本保留来源标记和原文 SHA-256，旧版本可按确切版本读取，不会自动跳转到新版。
+
+原文保存在配置的 Hanlin 数据目录内 `imported-memos/` 子目录。DSH 的 `/import-memo`、`/supersede`、`/list`、`/expand` 路由与客户端页签共用 `core/import-memo.mjs`、`core/readonly-core.mjs` 和同一记忆库；替代必须由用户确认。
+
+包内的 `mcp/stdio.mjs` 提供本机只读 MCP，只有 `hanlin_current` 与 `hanlin_evidence` 两个工具。它不提供写入、审核或权限工具；项目 ID 与库目录只能在服务器启动配置中指定，MCP 请求不能指定项目或任意文件。每次工具调用重新读取已提交的 `memory.json`，因此可以在同一进程中看到 DSH 后续提交的版本。
+
+Antigravity 工作区配置示例（用实际路径替换 `X:` 占位符；只对指定工作区生效）：
+
+```json
+{
+  "mcpServers": {
+    "hanlin-readonly": {
+      "command": "node",
+      "args": ["X:\\path\\to\\node_modules\\dsh-hanlin\\mcp\\stdio.mjs"],
+      "env": {
+        "HANLIN_DATA_DIR": "X:\\path\\to\\dsh-profile\\hanlin-data",
+        "HANLIN_PROJECT_ID": "project-alpha"
+      }
+    }
+  }
+}
+```
+
+用 `hanlin_current` 读取现行版本与版本状态；用 `hanlin_evidence` 传入来源 ID 和准确版本读取原文。MCP 进程拥有启动用户对配置数据目录的本地文件读取能力；只把它连接到你要提供给该工作区的 Hanlin 库。stdio 接线本身不验证 DSH 用户会话身份。
+
 ## 王朝 Bridge 与独立模式
 
 翰林院有两种用法，二者共用同一套核心与同一份权威数据：

@@ -249,6 +249,33 @@ node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance -
 
 ---
 
+## Versioned project memos and local read-only MCP
+
+The “Import memo” action accepts Markdown with a source ID and version. Import always creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
+
+Originals live under `imported-memos/` inside the configured Hanlin data directory. DSH routes `/import-memo`, `/supersede`, `/list`, and `/expand` and the client tab share `core/import-memo.mjs`, `core/readonly-core.mjs`, and the same memory store. Replacement requires explicit user confirmation.
+
+The package includes `mcp/stdio.mjs`, a local read-only MCP server with two tools: `hanlin_current` and `hanlin_evidence`. It exposes no write, review, or permission tools. The project ID and store directory are supplied only in the server configuration; MCP requests cannot select a project or arbitrary file. Every tool call rereads the committed `memory.json`, so a running MCP process can observe versions later committed by DSH.
+
+Antigravity workspace configuration (replace the `X:` placeholders with local paths; the file applies to this workspace only):
+
+```json
+{
+  "mcpServers": {
+    "hanlin-readonly": {
+      "command": "node",
+      "args": ["X:\\path\\to\\node_modules\\dsh-hanlin\\mcp\\stdio.mjs"],
+      "env": {
+        "HANLIN_DATA_DIR": "X:\\path\\to\\dsh-profile\\hanlin-data",
+        "HANLIN_PROJECT_ID": "project-alpha"
+      }
+    }
+  }
+}
+```
+
+Use `hanlin_current` for the current version and version states; use `hanlin_evidence` with an exact source ID and version to read the original. The MCP process has the launching user’s local read access to its configured data directory; connect it only to a Hanlin store intended for this workspace. The stdio connection does not authenticate a DSH user session.
+
 ## Dynasty Bridge and standalone mode
 
 Hanlin can be used in two modes. Both use the same core and authoritative data:

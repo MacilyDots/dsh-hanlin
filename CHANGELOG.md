@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Source-versioned project memo import stores each Markdown original by SHA-256, creates a review candidate, and lets the user replace the current version through the existing DSH `supersede` route.
+- Added the shared read-only source core and a local stdio MCP server exposing only `hanlin_current` and `hanlin_evidence`; each request reads the configured project from the committed Hanlin store.
+- Added synthetic Core and MCP regressions for exact historical reads, project binding, invalid arguments, and source-hash tampering.
+
 ## 0.4.3
 
 本版仅包含已合入的 AMC 修复（PR #5）：AMC 稳定段与任务召回不再注入已在系统时间上到期的记录。

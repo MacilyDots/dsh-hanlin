@@ -512,8 +512,16 @@ window.__ModuleLoader__.load({
       { id: 'candidate', label: '待审核' },
       { id: 'active', label: '已生效' },
       { id: 'locked', label: '已锁定' },
+      { id: 'superseded', label: '已替代' },
       { id: 'archived', label: '已归档' },
     ]
+
+    function memoSource(row) {
+      const source = row.source
+      const prefix = 'hanlin-memo:'
+      if (source?.kind !== 'project_fact' || !source.ref?.startsWith(prefix) || !source.versionId || !row.projectId) return null
+      return { projectId: row.projectId, sourceId: source.ref.slice(prefix.length), version: source.versionId }
+    }
 
     function formatTime(ts) {
       if (!Number.isSafeInteger(ts) || ts <= 0) return '-'
@@ -571,6 +579,10 @@ window.__ModuleLoader__.load({
       const [createProjectId, setCreateProjectId] = React.useState('')
       const [createTitle, setCreateTitle] = React.useState('')
       const [createContent, setCreateContent] = React.useState('')
+      const [memoDraft, setMemoDraft] = React.useState(null)
+      const [memoNotice, setMemoNotice] = React.useState('')
+      const [memoReview, setMemoReview] = React.useState(null)
+      const [memoOriginal, setMemoOriginal] = React.useState(null)
       // 运行状态/体检面板与自动记忆紧急开关（/amc-status、/vpe-status、/checkup、/pause、/resume）
       const [diagOpen, setDiagOpen] = React.useState(false)
       const [diag, setDiag] = React.useState(null)
@@ -583,6 +595,8 @@ window.__ModuleLoader__.load({
         const nextQ = opts.q ?? q
         setLoading(true)
         setError('')
+        setMemoOriginal(null)
+        setMemoReview(null)
         try {
           const params = new URLSearchParams()
           if (nextStatus) params.set('status', nextStatus)
@@ -718,7 +732,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const candidateRows = rows.filter((r) => r.status === 'candidate')
+      const candidateRows = rows.filter((r) => r.status === 'candidate' && !memoSource(r))
       const chosenIds = candidateRows.map((r) => r.id).filter((id) => selectedIds[id] === true)
       const allCandidatesSelected = candidateRows.length > 0 && chosenIds.length === candidateRows.length
 
@@ -829,6 +843,57 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const submitMemo = async (event) => {
+        event.preventDefault()
+        setBusyId('__memo__')
+        setError('')
+        setMemoNotice('')
+        try {
+          const result = await api('/import-memo', { method: 'POST', body: JSON.stringify({ ...memoDraft, confirm: true }) })
+          setMemoDraft(null)
+          setMemoNotice(result.duplicate ? `该版本已存在 · ${STATUS_LABELS[result.status] ?? result.status}` : '已导入待审核候选')
+          setQ('')
+          setLayerFilter('')
+          setStatusFilter('all')
+          await load({ status: 'all', q: '', layer: '' })
+        } catch (e) {
+          setError(`导入失败：${String(e?.message ?? e)}`)
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const openMemoReview = async (row, { projectId, sourceId }) => {
+        setError('')
+        setMemoReview({ id: row.id, loading: true })
+        try {
+          const params = new URLSearchParams({ projectId, sourceId, status: 'active', limit: '2' })
+          const { entries } = await api(`/list?${params}`)
+          if (!Array.isArray(entries) || entries.length > 1) throw new Error('无法确定唯一的同源现行版')
+          setMemoReview((prev) => prev?.id === row.id ? { id: row.id, current: entries[0] ?? null, reason: '' } : prev)
+        } catch (e) {
+          setMemoReview((prev) => prev?.id === row.id ? null : prev)
+          setError(`读取现行版失败：${String(e?.message ?? e)}`)
+        }
+      }
+
+      const toggleMemoOriginal = async (row, source) => {
+        if (memoOriginal?.id === row.id) { setMemoOriginal(null); return }
+        setError('')
+        setMemoOriginal({ id: row.id, loading: true })
+        try {
+          const result = await api(`/expand?${new URLSearchParams(source)}`)
+          if (result.id !== row.id || result.source?.ref !== row.source.ref || result.source.versionId !== source.version
+            || result.source.projectId !== source.projectId || result.source.note !== row.source.note || typeof result.markdown !== 'string') {
+            throw new Error('返回原文与选中条目的来源不一致')
+          }
+          setMemoOriginal((prev) => prev?.id === row.id ? { id: row.id, markdown: result.markdown } : prev)
+        } catch (e) {
+          setMemoOriginal((prev) => prev?.id === row.id ? null : prev)
+          setError(`读取来源原文失败：${String(e?.message ?? e)}`)
+        }
+      }
+
       const submitRevise = async (entry) => {
         if (!reviseContent.trim()) { setError('修正后的内容不能为空'); return }
         if (entry.scope === 'global' && reviseLayer !== 'M4') {
@@ -897,11 +962,37 @@ window.__ModuleLoader__.load({
               onClick: () => setShowCreate((v) => !v),
             }, showCreate ? '收起新建' : '新建记忆'),
             h('button', {
+              type: 'button', className: 'hl-btn', disabled: busyId === '__memo__' || !projectRoots.length,
+              onClick: () => {
+                setMemoNotice('')
+                setMemoDraft(memoDraft ? null : { projectId: projectRoots[0].projectId, sourceId: '', version: '', markdown: '' })
+              },
+            }, memoDraft ? '收起导入' : '导入备忘'),
+            h('button', {
               type: 'button',
               className: 'hl-btn',
               disabled: loading,
               onClick: () => load(),
             }, loading ? '刷新中...' : '刷新'))),
+
+        memoDraft ? h('form', { className: 'hl-drawer', onSubmit: submitMemo },
+          h('div', { className: 'hl-form-row' },
+            h('label', null, '项目', h('select', {
+              className: 'hl-select', value: memoDraft.projectId, required: true, name: 'projectId',
+              onChange: (e) => setMemoDraft({ ...memoDraft, projectId: e.target.value }),
+            }, [...new Set(projectRoots.map((root) => root.projectId))].map((id) => h('option', { key: id, value: id }, id)))),
+            ...[['sourceId', '来源 ID'], ['version', '来源版本']].map(([field, label]) => h('label', { key: field }, label, h('input', {
+              className: 'hl-input', value: memoDraft[field], pattern: '[a-z0-9](?:[a-z0-9_]|-){0,63}', required: true, name: field,
+              onChange: (e) => setMemoDraft({ ...memoDraft, [field]: e.target.value }),
+            })))),
+          h('label', null, 'Markdown 原文', h('textarea', {
+            className: 'hl-textarea', value: memoDraft.markdown, required: true, name: 'markdown',
+            onChange: (e) => setMemoDraft({ ...memoDraft, markdown: e.target.value }),
+          })),
+          h('div', { className: 'hl-meta' }, '首行使用一级标题，并用一行「> 工作事实：」标记要审核的事实。同源新版沿用来源 ID，填写新版本。'),
+          h('button', { type: 'submit', className: 'hl-btn primary', disabled: busyId === '__memo__' },
+            busyId === '__memo__' ? '导入中…' : '确认导入为候选')) : null,
+        memoNotice ? h('div', { className: 'hl-note', role: 'status' }, memoNotice) : null,
 
         showCreate ? h('form', { className: 'hl-drawer', onSubmit: submitCreate },
           h('div', { className: 'hl-form-row' },
@@ -1088,6 +1179,9 @@ window.__ModuleLoader__.load({
             const longText = (r.content || '').length > 180
             const displayText = longText && !isExpanded ? `${r.content.slice(0, 180)}...` : r.content
             const isBusy = busyId === r.id
+            const source = memoSource(r)
+            const review = memoReview?.id === r.id ? memoReview : null
+            const original = memoOriginal?.id === r.id ? memoOriginal : null
             const titleTrim = (r.title || '').trim()
             const contentTrim = (r.content || '').trim()
             const showDistinctTitle = Boolean(titleTrim) && titleTrim !== contentTrim && !contentTrim.startsWith(titleTrim)
@@ -1097,7 +1191,7 @@ window.__ModuleLoader__.load({
             return h('div', { key: r.id, className: 'hl-card' },
               h('div', { className: 'hl-card-head' },
                 h('div', { className: 'hl-badges' },
-                  r.status === 'candidate' ? h('input', {
+                  r.status === 'candidate' && !source ? h('input', {
                     type: 'checkbox',
                     checked: selectedIds[r.id] === true,
                     onChange: (e) => setSelectedIds((prev) => ({ ...prev, [r.id]: e.target.checked })),
@@ -1106,7 +1200,8 @@ window.__ModuleLoader__.load({
                   r.layer !== 'M4' ? h('span', { className: 'hl-pill' }, kindLabel(r.layer, r.kind || r.type)) : null,
                   h('span', {
                     className: `hl-pill${r.status === 'active' ? ' ok' : r.status === 'candidate' ? ' warn' : ''}`,
-                  }, STATUS_LABELS[r.status] || r.status),
+                  }, r.approval === 'Rejected' ? '已拒绝' : (STATUS_LABELS[r.status] || r.status)),
+                  source ? h('span', { className: 'hl-pill' }, `${source.sourceId} · 来源版本 ${source.version}`) : null,
                   r.locked ? h('span', { className: 'hl-pill accent' }, '已锁定') : null,
                   r.scope === 'global' ? h('span', { className: 'hl-pill' }, '全局') : null,
                   r.projectId ? h('span', { className: 'hl-pill' }, r.projectId) : null),
@@ -1120,7 +1215,12 @@ window.__ModuleLoader__.load({
                   className: 'hl-btn sm',
                   style: { marginLeft: 8 },
                   onClick: () => setExpanded((prev) => ({ ...prev, [r.id]: !isExpanded })),
-                }, isExpanded ? '收起' : '展开全文') : null),
+                }, isExpanded ? '收起记忆正文' : '展开记忆正文') : null),
+
+              original ? h('div', { className: 'hl-drawer', 'aria-label': `来源原文 ${source.version}` },
+                h('div', { className: 'hl-meta' }, `来源原文 ${source.sourceId} · ${source.version}`),
+                original.loading ? h('div', { role: 'status' }, '读取原文中…')
+                  : h('pre', { className: 'hl-detail' }, original.markdown)) : null,
 
               editTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
                 h('div', { className: 'hl-meta', style: { marginBottom: 4 } }, '编辑候选（保存后立即确认生效）'),
@@ -1150,7 +1250,7 @@ window.__ModuleLoader__.load({
                     onClick: () => { setEditTarget(null); setError('') },
                   }, '取消'))) : null,
 
-              r.status === 'candidate' ? h('div', { className: 'hl-classify-bar' },
+              r.status === 'candidate' && !source ? h('div', { className: 'hl-classify-bar' },
                 h('span', null, r.suggested
                   ? (r.suggested.layer === 'M4'
                     ? `建议 ${LAYER_LABELS.M4}（${r.suggested.reason}）`
@@ -1193,7 +1293,20 @@ window.__ModuleLoader__.load({
                     className: 'hl-btn sm',
                     onClick: () => setDetailIds((prev) => ({ ...prev, [r.id]: !showDetail })),
                   }, showDetail ? '隐藏详情' : '详情'),
-                  r.status === 'candidate' ? h('button', {
+                  source ? h('button', {
+                    type: 'button', className: 'hl-btn sm', 'aria-expanded': Boolean(original),
+                    onClick: () => toggleMemoOriginal(r, source),
+                  }, original ? '收起来源原文' : '查看来源原文') : null,
+                  r.status === 'candidate' && source ? h('button', {
+                    type: 'button', className: 'hl-btn sm primary', disabled: Boolean(busyId) || r.locked,
+                    'aria-expanded': Boolean(review),
+                    onClick: () => review ? setMemoReview(null) : openMemoReview(r, source),
+                  }, review ? '收起备忘审核' : '审核此备忘候选') : null,
+                  r.status === 'candidate' && source ? h('button', {
+                    type: 'button', className: 'hl-btn sm', disabled: Boolean(busyId) || r.locked,
+                    onClick: () => runAction(r.id, '/reject', { id: r.id, reason: '用户拒绝候选' }),
+                  }, '拒绝') : null,
+                  r.status === 'candidate' && !source ? h('button', {
                     type: 'button',
                     className: 'hl-btn sm',
                     disabled: isBusy,
@@ -1207,7 +1320,7 @@ window.__ModuleLoader__.load({
                       }
                     },
                   }, editTarget === r.id ? '取消编辑' : '编辑') : null,
-                  r.status === 'candidate' ? h('button', {
+                  r.status === 'candidate' && !source ? h('button', {
                     type: 'button',
                     className: 'hl-btn sm primary',
                     disabled: isBusy,
@@ -1225,7 +1338,7 @@ window.__ModuleLoader__.load({
                     disabled: isBusy,
                     onClick: () => runAction(r.id, '/lock', { id: r.id, locked: !r.locked, reason: r.locked ? 'ui unlock' : 'ui lock' }),
                   }, r.locked ? '解锁' : '锁定') : null,
-                  r.status === 'active' && !r.locked ? h('button', {
+                  r.status === 'active' && !r.locked && !source ? h('button', {
                     type: 'button',
                     className: 'hl-btn sm',
                     disabled: isBusy,
@@ -1247,13 +1360,13 @@ window.__ModuleLoader__.load({
                     disabled: isBusy,
                     onClick: () => runAction(r.id, '/archive', { id: r.id, reason: 'ui archive' }),
                   }, '归档') : null,
-                  r.status === 'candidate' && !r.locked ? h('button', {
+                  r.status === 'candidate' && !r.locked && !source ? h('button', {
                     type: 'button',
                     className: 'hl-btn sm',
                     disabled: isBusy,
                     onClick: () => runAction(r.id, '/reject', { id: r.id, reason: '用户拒绝候选' }),
                   }, '拒绝') : null,
-                  ['archived', 'superseded', 'invalid'].includes(r.status) && r.approval !== 'Rejected' && !r.locked ? h('button', {
+                  ['archived', 'superseded', 'invalid'].includes(r.status) && r.approval !== 'Rejected' && !r.locked && !source ? h('button', {
                     type: 'button',
                     className: 'hl-btn sm',
                     disabled: isBusy,
@@ -1278,6 +1391,24 @@ window.__ModuleLoader__.load({
                     className: 'hl-btn sm',
                     onClick: cancelPurge,
                   }, '取消') : null)),
+
+              review ? h('div', { className: 'hl-drawer', 'aria-label': '备忘候选审核' },
+                review.loading ? h('div', { role: 'status' }, '正在查询同源现行版…') : h(React.Fragment, null,
+                  review.current
+                    ? h('div', { className: 'hl-meta' },
+                      `将用候选 ${source.version}（${r.id}）替代现行 ${review.current.source.versionId}（${review.current.id}）。旧版原文留在历史中。${review.current.locked ? '请先解锁现行版。' : ''}`)
+                    : h('div', { className: 'hl-meta' }, `确认 ${source.version}（${r.id}）为现行版。`),
+                  review.current ? h('label', null, '替代理由', h('input', {
+                    className: 'hl-input', value: review.reason, name: 'memoReplacementReason',
+                    onChange: (e) => setMemoReview({ ...review, reason: e.target.value }),
+                  })) : null,
+                  h('button', {
+                    type: 'button', className: 'hl-btn sm primary',
+                    disabled: Boolean(busyId) || Boolean(review.current && (review.current.locked || !review.reason.trim())),
+                    onClick: () => review.current
+                      ? runAction(r.id, '/supersede', { id: review.current.id, candidateId: r.id, reason: review.reason.trim() })
+                      : runAction(r.id, '/verify', { id: r.id, reason: review.reason.trim() || 'ui memo verify' }),
+                  }, review.current ? '确认用此候选替代' : '确认备忘生效'))) : null,
 
               reviseTarget === r.id ? h('div', { className: 'hl-drawer', style: { marginTop: 6 } },
                 h('div', { className: 'hl-meta', style: { marginBottom: 4 } }, '修正会新建一条生效版本，旧版本保留在历史中。可同时调整层级与类别。'),
