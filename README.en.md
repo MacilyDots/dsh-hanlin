@@ -12,7 +12,7 @@ Hanlin is a local memory plugin for **DeepSeek Harness (DSH)**. A handoff carrie
 
 ## Current status
 
-- **v0.4.3 is released on GitHub.** This update contains only the AMC system-expired record fix. The npm `latest` tag currently points to `0.4.2`. [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3)
+- **v0.4.3 is released.** [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) provides `dsh-hanlin-0.4.3.tgz`, and npm registry also publishes `0.4.3` (`latest=0.4.3`). This update contains only the AMC system-expired record fix.
 - **Unreleased on main.** Versioned project memos and project-bound read-only MCP landed in PR #6 and are absent from v0.4.3. [Versioned project memos and local read-only MCP](#versioned-project-memos-and-local-read-only-mcp)
 - **Long-term design.** Memories stay local in M0–M4 layers with business validity and system time. Retrieval is on demand, with no background billable model calls. AMC and VPE are opt-in, and authoritative changes stay human-reviewed.
 
@@ -163,7 +163,7 @@ Hanlin keeps **layer (purpose)** and **kind (nature)** strictly separate to avoi
 
 ## Install and conservative defaults
 
-v0.4.3 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. Download `dsh-hanlin-0.4.3.tgz`, then run `npm install ./dsh-hanlin-0.4.3.tgz` from the target profile directory with the tarball in that directory. Running `npm install dsh-hanlin` currently installs npm version `0.4.2`. [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3)
+v0.4.3 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. Run `npm install dsh-hanlin` from the target profile directory to install `0.4.3`. You can also download `dsh-hanlin-0.4.3.tgz` from [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) and run `npm install ./dsh-hanlin-0.4.3.tgz`.
 
 After installing, add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
 

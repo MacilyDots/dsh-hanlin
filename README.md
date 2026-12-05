@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-- **v0.4.3 已发布**：[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 提供安装包 `dsh-hanlin-0.4.3.tgz`。本次更新仅包含 AMC 系统到期记录注入修复。npm 的 `latest` 当前为 `0.4.2`。
+- **v0.4.3 已发布**：[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 提供安装包 `dsh-hanlin-0.4.3.tgz`，npm registry 也已发布 `0.4.3`（`latest=0.4.3`）。本次更新仅包含 AMC 系统到期记录注入修复。
 - **main 上尚未发布的功能**：项目备忘与按项目绑定的只读 MCP 已合入 main（PR #6），尚未随 v0.4.3 发布。详见[项目备忘版本与本地只读 MCP](#项目备忘版本与本地只读-mcp)。
 - **长期设计**：翰林把记忆保存在本地，按 M0–M4 分层，并记录业务有效期和系统时间。默认按需检索，无后台收费模型调用。自动记忆循环（AMC）与带验证门禁的程序性经验（VPE）均可选，权威记忆的变更由人审核。
 
@@ -161,7 +161,7 @@
 
 ## 安装与保守默认配置
 
-v0.4.3 要求 Node.js 22 或以上、DSH `0.2.2-rc.5` 或以上。下载 `dsh-hanlin-0.4.3.tgz` 后，在目标 profile 目录运行 `npm install ./dsh-hanlin-0.4.3.tgz`（示例假定包也在该目录）。直接运行 `npm install dsh-hanlin` 当前会安装 npm 的 `0.4.2`。[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3)
+v0.4.3 要求 Node.js 22 或以上、DSH `0.2.2-rc.5` 或以上。在目标 profile 目录运行 `npm install dsh-hanlin` 即安装 `0.4.3`。也可以下载 [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 的 `dsh-hanlin-0.4.3.tgz`，运行 `npm install ./dsh-hanlin-0.4.3.tgz`。
 
 安装后，在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置。
 
