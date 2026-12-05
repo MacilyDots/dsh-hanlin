@@ -10,9 +10,9 @@
 
 ## 当前状态
 
-- **已发布 v0.4.3**。按下文「安装与保守默认配置」安装。这个版本包含 AMC 到期记录召回修复。
-- **项目备忘与只读 MCP 已合入 main，尚未发布**。主分支可以按来源和版本读取项目备忘，并提供本机 stdio MCP 入口。通过工作区配置把客户端绑定到一个项目后，可以查现行版本，也可以按版本取回历史原文。已发布的 v0.4.3 不包含这项功能。
-- **长期设计**。翰林把记忆保存在本地，按 M0–M4 分层，并记录业务有效期和系统时间。默认按需检索，无后台收费模型调用。自动记忆循环（AMC）与带验证门禁的程序性经验（VPE）均可选，权威记忆的变更由人审核。
+- **v0.4.3 已发布**：[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 提供安装包 `dsh-hanlin-0.4.3.tgz`。本次更新仅包含 AMC 系统到期记录注入修复。npm 的 `latest` 当前为 `0.4.2`。
+- **main 上尚未发布的功能**：项目备忘与按项目绑定的只读 MCP 已合入 main（PR #6），尚未随 v0.4.3 发布。详见[项目备忘版本与本地只读 MCP](#项目备忘版本与本地只读-mcp)。
+- **长期设计**：翰林把记忆保存在本地，按 M0–M4 分层，并记录业务有效期和系统时间。默认按需检索，无后台收费模型调用。自动记忆循环（AMC）与带验证门禁的程序性经验（VPE）均可选，权威记忆的变更由人审核。
 
 ---
 
@@ -28,6 +28,16 @@
 **翰林院（`dsh-hanlin`）** 使用零第三方依赖的纯 ESM 核心：默认按需检索、零后台模型调用；同时提供可选的**自动记忆循环（AMC）**与**程序性经验学习（VPE）**，由用户自主决定是否开启。
 
 ---
+
+## v0.4.3 更新
+
+- AMC 的稳定段与任务召回段现在都会排除系统到期状态自洽的记录，有效记录照常注入。[PR #5](https://github.com/MacilyDots/dsh-hanlin/pull/5)
+- 新增 `tests/amc-lifecycle.test.mjs`，覆盖到期、有效、业务失效、归档与替代边界。
+
+## v0.4.2 更新
+
+- 撤权覆盖读接口；修复普通修订、交接单与路由状态等审计问题，并删除 23 条死代码。
+- 撤权入口仍为 API-only，客户端 UI 入口未交付；`AMC-HOST-P0-01` 保持 OPEN。
 
 ## v0.4.1 更新
 
@@ -151,7 +161,9 @@
 
 ## 安装与保守默认配置
 
-从 npm 安装（在目标 DSH profile 内执行）：`npm install dsh-hanlin`。也可以将发布包解压/链接到 profile 的 `node_modules\dsh-hanlin`。随后在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置。
+v0.4.3 要求 Node.js 22 或以上、DSH `0.2.2-rc.5` 或以上。下载 `dsh-hanlin-0.4.3.tgz` 后，在目标 profile 目录运行 `npm install ./dsh-hanlin-0.4.3.tgz`（示例假定包也在该目录）。直接运行 `npm install dsh-hanlin` 当前会安装 npm 的 `0.4.2`。[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3)
+
+安装后，在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置。
 
 ### 新安装默认状态（保守策略）
 
@@ -204,13 +216,12 @@
 
 ## 安全边界与已知限制（请务必知悉）
 
-1. **历史上下文撤权限制**：由于宿主会话消息采用追加历史模型，当会话中途发生权限撤销、记忆归档或通过 `/pause` 停用自动注入时，翰林会**立即停止后续新注入**并声明旧快照失效，但**无法从已发送的历史消息中物理移除旧文本，也无法从模型服务商侧撤回已传输的数据**（`providerRetraction: NOT_POSSIBLE`）。若涉及强撤权要求，请立即**新建干净会话**或暂停受影响会话。
-2. **尚未完成端到端实证的能力（不作支持承诺）**：
-   - 宿主真实触发 `/compact` 压缩后的端到端请求级快照重建尚未完成完整实机闭环验证；
-   - 跨不同模型/Provider 切换时的连续性效果尚未完成实机对照验证；
-   - 派生记忆目前不持有上游来源指针，纠正来源记忆后已派生的条目不会自动级联失效；
-   - 文件锁不含跨机心跳与 TTL，异机名残留锁需人工确认后清理。
-3. **凭据与高敏数据**：请勿将真实密钥、口令或个人高敏凭据写入记忆库或准入未脱敏目录。
+1. **撤权只阻止受影响会话的后续新注入。** 翰林会标记旧快照失效。宿主仍可能重发既有历史和压缩摘要，已发给模型服务商的数据无法撤回（`providerRetraction: NOT_POSSIBLE`）。需要严格撤权时，请新建干净会话或暂停受影响会话。
+2. **`/compact` 请求体验证。** 独立复核项 `HANLIN-AMC-COMPACT-01` 在两组隔离 DSH `0.2.2-rc.5` 中通过宿主真实命令链触发 `/compact`；摘要与回复来自本地 loopback mock。正式 r3 续接请求中，AMC 开启组保留 4/4 个锚点，其中两项由 AMC 补回。关闭组保留 2/4。该结果只覆盖请求体中的锚点恢复。另行开展的真实模型 AMC R3 已取消，真实模型续办质量和生产端到端效果均待验证。
+3. **跨模型或供应商的任务续接。** 实证尚未完成。
+4. **已知实现限制**：派生记忆不持有上游来源指针，纠正来源后不会自动级联失效；文件锁没有跨机心跳与 TTL，异机名残留锁需人工确认后清理。
+5. **VPE 默认关闭。** 隔离验证已观测到宿主的单次工具审批。经验晋升仍缺少可信的独立验证器回执，PR #4 的相关改动尚未合入或发布。[PR #4](https://github.com/MacilyDots/dsh-hanlin/pull/4)
+6. **凭据与高敏数据**：请勿将真实密钥、口令或个人高敏凭据写入记忆库或准入未脱敏目录。
 
 ---
 
@@ -258,22 +269,22 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 
 ## 项目备忘版本与本地只读 MCP
 
-此节适用于 main 分支源码。已发布的 v0.4.3 不包含这一节的功能。
+此节适用于 main 分支源码，v0.4.3 的发布包不含此功能。[PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
 
-「导入备忘」支持把带来源 ID 与版本号的 Markdown 备忘导入指定项目。导入始终产生待审核候选；用户可从「翰林」页签确认该候选替代同源现行版本。每个版本保留来源标记和原文 SHA-256，旧版本可按确切版本读取，不会自动跳转到新版。
+「导入备忘」支持把带来源 ID 与版本号的 Markdown 备忘导入指定项目。导入新版本会产生待审核候选；用户可从「翰林」页签确认该候选替代同源现行版本。每个版本保留来源标记和原文 SHA-256，旧版本可按确切版本读取，不会自动跳转到新版。
 
 原文保存在配置的 Hanlin 数据目录内 `imported-memos/` 子目录。DSH 的 `/import-memo`、`/supersede`、`/list`、`/expand` 路由与客户端页签共用 `core/import-memo.mjs`、`core/readonly-core.mjs` 和同一记忆库；替代必须由用户确认。
 
-仓库中的 `mcp/stdio.mjs` 提供本机只读 MCP，只有 `hanlin_current` 与 `hanlin_evidence` 两个工具。它不提供写入、审核或权限工具；项目 ID 与库目录只能在服务器启动配置中指定，MCP 请求不能指定项目或任意文件。每次工具调用重新读取已提交的 `memory.json`，因此可以在同一进程中看到 DSH 后续提交的版本。
+仓库中的 `mcp/stdio.mjs` 提供本机只读 MCP，只有 `hanlin_current` 与 `hanlin_evidence` 两个工具。它不提供写入、审核、自动写回或权限晋升工具；项目 ID 与库目录只能在服务器启动配置中指定，MCP 请求不能指定项目或任意文件。每次工具调用重新读取已提交的 `memory.json`，因此可以在同一进程中看到 DSH 后续提交的版本。
 
-在 Antigravity 中，把下面的 stdio 配置放入该工作区支持的 MCP 配置入口，将 `X:` 示例路径和项目 ID 换成自己的值。调用前在客户端核对服务器名和绑定项目，尤其是其他工作区也配置过翰林时。
+在 Antigravity 工作区配置以下 stdio 服务。将脚本路径指向 main 的本地检出，将数据目录和项目 ID 换成该工作区实际使用的值。调用前核对服务器名和绑定项目。
 
 ```json
 {
   "mcpServers": {
     "hanlin-readonly": {
       "command": "node",
-      "args": ["X:\\path\\to\\node_modules\\dsh-hanlin\\mcp\\stdio.mjs"],
+      "args": ["X:\\path\\to\\dsh-hanlin\\mcp\\stdio.mjs"],
       "env": {
         "HANLIN_DATA_DIR": "X:\\path\\to\\dsh-profile\\hanlin-data",
         "HANLIN_PROJECT_ID": "project-alpha"
@@ -284,6 +295,8 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 ```
 
 用 `hanlin_current` 读取现行版本与版本状态；用 `hanlin_evidence` 传入来源 ID 和准确版本读取原文。MCP 进程拥有启动用户对配置数据目录的本地文件读取能力；只把它连接到你要提供给该工作区的 Hanlin 库。stdio 接线本身不验证 DSH 用户会话身份。
+
+在显式配置的本地隔离试点中，Codex、Antigravity 和 Dot 都从同一试点库读到了经确认的项目摘记。试点验收范围为只读访问。
 
 ## 王朝 Bridge 与独立模式
 

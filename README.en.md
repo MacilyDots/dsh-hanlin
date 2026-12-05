@@ -6,7 +6,15 @@ English | [中文](https://github.com/MacilyDots/dsh-hanlin/blob/main/README.md)
 
 *The showcase image is a redacted demo interface rendered from real CSS, not a runtime screenshot.*
 
-An external memory and verified-experience plugin for **DeepSeek Harness (DSH)**: **the human holds the final say, retrieval is on demand, automatic memory (AMC) and verification-gated experience (VPE) are opt-in, zero third-party dependencies, zero background billable model calls.**
+Hanlin is a local memory plugin for **DeepSeek Harness (DSH)**. A handoff carries your objective, constraints, and next step into a new session. You can look up background as needed. The model can draft memories for your review.
+
+---
+
+## Current status
+
+- **v0.4.3 is released on GitHub.** This update contains only the AMC system-expired record fix. The npm `latest` tag currently points to `0.4.2`. [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3)
+- **Unreleased on main.** Versioned project memos and project-bound read-only MCP landed in PR #6 and are absent from v0.4.3. [Versioned project memos and local read-only MCP](#versioned-project-memos-and-local-read-only-mcp)
+- **Long-term design.** Memories stay local in M0–M4 layers with business validity and system time. Retrieval is on demand, with no background billable model calls. AMC and VPE are opt-in, and authoritative changes stay human-reviewed.
 
 ---
 
@@ -22,6 +30,16 @@ Long-running AI-assisted development and research hits four recurring problems w
 **Hanlin (`dsh-hanlin`)** is a pure-ESM core with zero third-party dependencies: retrieval on demand, zero background model calls. It also ships an optional **automatic memory cycle (AMC)** and **procedural experience learning (VPE)**, both switched on only by the user.
 
 ---
+
+## What's new in v0.4.3
+
+- AMC now excludes consistently system-expired records from both stable memory and task recall. Eligible records still appear in both sections as before. [PR #5](https://github.com/MacilyDots/dsh-hanlin/pull/5)
+- `tests/amc-lifecycle.test.mjs` covers expired, valid, business-invalid, archived, and superseded cases.
+
+## What's new in v0.4.2
+
+- Revocation also covers read endpoints. This release fixes plain revisions, handoffs, and route status codes and removes 23 pieces of unused code.
+- Revocation remains available through the admin API only. `AMC-HOST-P0-01` remains OPEN.
 
 ## What's new in v0.4.1
 
@@ -145,7 +163,9 @@ Hanlin keeps **layer (purpose)** and **kind (nature)** strictly separate to avoi
 
 ## Install and conservative defaults
 
-Install from npm inside the target DSH profile: `npm install dsh-hanlin`. Alternatively, unpack or link the release package into the profile's `node_modules\dsh-hanlin`. Then add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
+v0.4.3 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. Download `dsh-hanlin-0.4.3.tgz`, then run `npm install ./dsh-hanlin-0.4.3.tgz` from the target profile directory with the tarball in that directory. Running `npm install dsh-hanlin` currently installs npm version `0.4.2`. [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3)
+
+After installing, add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
 
 ### Default state on a fresh install (conservative policy)
 
@@ -198,13 +218,12 @@ When `dataDir` is empty, storage is isolated per profile; it never falls back to
 
 ## Security boundaries and known limitations
 
-1. **Retracting historical context is limited.** Because the host conversation history is append-only, when permissions are revoked, a memory is archived, or `/pause` disables automatic injection mid-session, Hanlin **immediately stops further injection** and declares the old snapshot invalid — but it **cannot physically remove the old text from already-sent history, nor retract data already transmitted to the model provider** (`providerRetraction: NOT_POSSIBLE`). If revocation must be strict, **start a clean session** or pause the affected session.
-2. **Capabilities without end-to-end empirical confirmation** (no support commitment):
-   - End-to-end request-level snapshot reconstruction after a host-triggered `/compact` has not been fully validated on a real installation;
-   - Continuity across different models/providers has not been empirically compared;
-   - Derived memories do not hold upstream source pointers, so correcting a source memory does not automatically invalidate entries derived from it;
-   - The file lock has no cross-machine heartbeat or TTL; a stale lock from another hostname must be cleared after manual confirmation.
-3. **Credentials and high-sensitivity data.** Do not write real secrets, passwords, or personal high-sensitivity credentials into the memory store or into non-redacted directories.
+1. **Revocation stops new injection for the affected session.** Hanlin marks the old snapshot invalid. The host may still resend existing history and compaction summaries, and data already sent to the provider cannot be retracted (`providerRetraction: NOT_POSSIBLE`). For strict revocation, start a clean session or pause the affected session.
+2. **`/compact` request-body evidence.** The independent review item `HANLIN-AMC-COMPACT-01` triggered `/compact` through the real host command path in two isolated DSH `0.2.2-rc.5` setups; summaries and replies came from a local loopback mock. In the formal r3 continuation requests, AMC on preserved 4/4 anchors, including two restored by AMC. AMC off preserved 2/4. The result covers anchor recovery in the request body only. The separate real-model AMC R3 was cancelled. Real-model continuation quality and end-to-end production behavior remain unverified.
+3. **Task continuation across models or providers.** Empirical validation is still outstanding.
+4. **Known implementation limits.** Derived memories hold no upstream source pointer, so correcting a source leaves derived entries unchanged. The file lock has no cross-machine heartbeat or TTL. A stale lock from another hostname needs manual confirmation before cleanup.
+5. **VPE is off by default.** Isolated testing observed per-call host approvals. Experience promotion still lacks a trusted independent validator receipt, and the related PR #4 changes remain unmerged and unreleased. [PR #4](https://github.com/MacilyDots/dsh-hanlin/pull/4)
+6. **Credentials and high-sensitivity data.** Do not write real secrets, passwords, or personal high-sensitivity credentials into the memory store or into non-redacted directories.
 
 ---
 
@@ -229,11 +248,13 @@ When `dataDir` is empty, storage is isolated per profile; it never falls back to
 
 ### Offline admin CLI (during DSH downtime, import, or recovery)
 
+Use the Hanlin tab while DSH is running. The offline CLI requires an absolute `--data-dir` except for `help`. If it reports `LOCK_HELD`, use the tab or close DSH before retrying.
+
 ```bash
 # Help, status, and listing
 node tools/manage.mjs help
 node tools/manage.mjs status   --data-dir <dir>
-node tools/manage.mjs list     --data-dir <dir> [--status candidate] [--q keyword]
+node tools/manage.mjs list     --data-dir <dir> --all --limit 100
 
 # Confirm, reject, restore, lock, archive, and read-only checkup (writes require --confirm)
 node tools/manage.mjs verify   --data-dir <dir> --id <mem-id> --confirm
@@ -244,29 +265,29 @@ node tools/manage.mjs archive  --data-dir <dir> --id <mem-id> --confirm
 node tools/manage.mjs checkup  --data-dir <dir>
 
 # Maintenance import (requires --maintenance --confirm and a matching HANLIN_MAINTENANCE_TOKEN)
-node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance --confirm
+node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance --confirm --maintenance-token <token>
 ```
 
 ---
 
 ## Versioned project memos and local read-only MCP
 
-This section applies to the source on `main`. The published v0.4.3 package does not include these features.
+These features are available from the source on `main` and are absent from the v0.4.3 package. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
 
-The “Import memo” action accepts Markdown with a source ID and version. Import always creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
+The “Import memo” action accepts Markdown with a source ID and version. Importing a new version creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
 
 Originals live under `imported-memos/` inside the configured Hanlin data directory. DSH routes `/import-memo`, `/supersede`, `/list`, and `/expand` and the client tab share `core/import-memo.mjs`, `core/readonly-core.mjs`, and the same memory store. Replacement requires explicit user confirmation.
 
-The source includes `mcp/stdio.mjs`, a local read-only MCP server with two tools: `hanlin_current` and `hanlin_evidence`. It exposes no write, review, or permission tools. The project ID and store directory are supplied only in the server configuration; MCP requests cannot select a project or arbitrary file. Every tool call rereads the committed `memory.json`, so a running MCP process can observe versions later committed by DSH.
+The source includes `mcp/stdio.mjs`, a local read-only MCP server with two tools: `hanlin_current` and `hanlin_evidence`. It exposes no write, review, automatic writeback, or permission-escalation tools. The project ID and store directory are supplied only in the server configuration; MCP requests cannot select a project or arbitrary file. Every tool call rereads the committed `memory.json`, so a running MCP process can observe versions later committed by DSH.
 
-Use the stdio configuration below in the MCP configuration entry supported by your Antigravity workspace. Replace the `X:` placeholders and project ID with your own values, then confirm the server name and project binding in the client before calling either tool.
+Configure this stdio server in your Antigravity workspace. Point the script path to a local checkout of `main`, and set the data directory and project ID for that workspace. Check the server name and bound project before calling either tool.
 
 ```json
 {
   "mcpServers": {
     "hanlin-readonly": {
       "command": "node",
-      "args": ["X:\\path\\to\\node_modules\\dsh-hanlin\\mcp\\stdio.mjs"],
+      "args": ["X:\\path\\to\\dsh-hanlin\\mcp\\stdio.mjs"],
       "env": {
         "HANLIN_DATA_DIR": "X:\\path\\to\\dsh-profile\\hanlin-data",
         "HANLIN_PROJECT_ID": "project-alpha"
@@ -277,6 +298,8 @@ Use the stdio configuration below in the MCP configuration entry supported by yo
 ```
 
 Use `hanlin_current` for the current version and version states; use `hanlin_evidence` with an exact source ID and version to read the original. The MCP process has the launching user’s local read access to its configured data directory; connect it only to a Hanlin store intended for this workspace. The stdio connection does not authenticate a DSH user session.
+
+In an explicitly configured local pilot, Codex, Antigravity, and Dot each read confirmed project notes from the same isolated store. The pilot covered read access only.
 
 ## Dynasty Bridge and standalone mode
 
@@ -326,4 +349,4 @@ Bitemporal modeling, append-only audit trails, and explicit human gates are long
 
 ## License
 
-MIT
+[MIT](LICENSE)
