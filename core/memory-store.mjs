@@ -11,6 +11,7 @@ import { acquireWriterLock, canonicalKey } from './file-lock.mjs'
 import { writeFileAtomicSync } from './atomic-write.mjs'
 import { buildSearchIndex } from './retrieval.mjs'
 import { createWriteGate, ACTOR_RANK } from './policy.mjs'
+import { isImportedMemo, sameMemo } from './import-memo.mjs'
 
 export const MEMORY_VERSION = 1
 export const MAX_ENTRIES = 5000
@@ -176,12 +177,17 @@ export function openMemoryStore({
     return effective
   }
 
-  function commit(nextEntries, nextAudit, decision) {
+  function commit(nextEntries, nextAudit, decision, writeMemoSource) {
     if (!decision?.ok) return { ok: false, code: decision?.code ?? 'DENIED' }
     for (const e of nextEntries) validateEntry(e)
     if (nextEntries.length > maxEntries) return { ok: false, code: 'CAPACITY', message: `记忆条目已达上限 ${maxEntries}` }
     // RECOVERY: durable write happens before memory promotion. If the lock was lost
     // mid-commit, halt instead of serving an in-memory state the disk may not own.
+    // Imported originals are written before the store commit; a failed write aborts.
+    if (writeMemoSource) {
+      const result = writeMemoSource()
+      if (!result.ok) return result
+    }
     writePayload(nextEntries, nextAudit)
     // Disk commit succeeded first; only now promote the authoritative in-memory state.
     entries = nextEntries
@@ -274,10 +280,11 @@ export function openMemoryStore({
     if (actor !== 'user') {
       Object.assign(e, { status: 'candidate', lifecycle: 'Draft', verification: 'Unverified', verified: 'unverified', approval: 'Pending' })
     }
+    const newMemoVersion = (row) => opts.writeMemoSource && sameMemo(row, e) && row.source.versionId !== e.source.versionId
     const keyOfEntry = dedupeKeyOf(e)
     const same = entries.filter((x) => dedupeKeyOf(x) === keyOfEntry)
     const sameScope = (x) => (x.scope ?? 'project') === (e.scope ?? 'project')
-    const exact = same.find((x) => x.status === 'active' && !historical(x) && sameScope(x) && x.content.trim() === e.content.trim())
+    const exact = same.find((x) => x.status === 'active' && !historical(x) && sameScope(x) && x.content.trim() === e.content.trim() && !newMemoVersion(x))
     if (exact) return { ok: true, duplicate: true, entry: exact, relatedIds: [exact.id], reason: 'EXACT_ACTIVE' }
     const locked = same.find((x) => sameScope(x) && x.locked && ['active', 'candidate'].includes(x.status))
     if (locked) return { ok: false, code: 'LOCKED', locked: locked.id, message: '同主题已存在锁定记忆，拒绝静默覆盖' }
@@ -295,16 +302,17 @@ export function openMemoryStore({
       && restoreTarget.approval !== 'Rejected' && decision.confirmed === true
       && sameScope(restoreTarget) && dedupeKeyOf(restoreTarget) === keyOfEntry
       && restoreTarget.content.trim() === e.content.trim()
+    if (isImportedMemo(restoreTarget)) return { ok: false, code: 'IMPORT_NEW_VERSION_REQUIRED' }
     if (restoreOf && !restoring) return { ok: false, code: 'INVALID_RESTORE', relatedIds, message: 'restoreOf 必须是用户确认的同范围、同内容历史条目' }
     if (restoring && restoreTarget.locked) return { ok: false, code: 'LOCKED', locked: restoreOf }
     if (restoring && !(typeof opts.reason === 'string' && opts.reason.trim())) return { ok: false, code: 'REASON_REQUIRED' }
     const blocking = blockingEntries(e)
-    const terminalRows = blocking.filter(({ entry }) => entry.status === 'superseded'
-      || entry.supersededBy || entry.verification === 'Refuted')
+    const terminalRows = blocking.filter(({ entry }) => !newMemoVersion(entry)
+      && (entry.status === 'superseded' || entry.supersededBy || entry.verification === 'Refuted'))
     const rejectedRows = blocking.filter(({ entry }) => recentRejection(entry))
     const anchor = evidenceKey(e.source)
     const newEvidence = !!anchor && rejectedRows.length > 0
-      && rejectedRows.every(({ entry }) => anchor !== evidenceKey(entry.source))
+      && rejectedRows.every(({ entry }) => newMemoVersion(entry) || anchor !== evidenceKey(entry.source))
     // 拦截集合不按层过滤，链接给审阅者的 ID 必须把这些行也带上，否则人工看不到原拒绝/替代记录。
     const blockingIds = [...new Set([...terminalRows, ...rejectedRows].map((x) => x.entry.id))]
     if (blockingIds.length) relatedIds = [...new Set([...relatedIds, ...blockingIds])]
@@ -324,7 +332,7 @@ export function openMemoryStore({
     // 同项目同层同类型同正文的 Pending 候选一律视为重复。
     {
       const pending = same.find((x) => x.status === 'candidate' && x.approval !== 'Rejected' && sameScope(x)
-        && x.content.trim() === e.content.trim() && (actor === 'user' || evidenceKey(x.source) === anchor))
+        && x.content.trim() === e.content.trim() && (actor === 'user' || evidenceKey(x.source) === anchor) && !newMemoVersion(x))
       if (pending) return { ok: true, duplicate: true, entry: pending, reason: 'EXACT_CANDIDATE' }
     }
     const sameTopic = entries.filter((x) => x.status === 'active' && x.layer === e.layer && x.type === e.type
@@ -342,7 +350,7 @@ export function openMemoryStore({
     if (restoring) e.restoreOf = restoreOf
     const action = restoring ? 'restore-request' : conflicts.length ? 'add-conflict' : 'add'
     const nextAudit = auditAppend(action, e.id, actor, restoring ? `${restoreOf} ${opts.reason.trim()}` : relatedIds.join(',') || conflicts.join(','))
-    const res = commit([...entries, e], nextAudit, decision)
+    const res = commit([...entries, e], nextAudit, decision, opts.writeMemoSource)
     return res.ok ? { ok: true, entry: e, conflicts, relatedIds, reason: reviewReason } : res
   }
 
@@ -386,6 +394,17 @@ export function openMemoryStore({
     const nextKind = MEMORY_KINDS.includes(opts.kind) ? opts.kind : (cur.kind ?? cur.type)
     if (!layerAllowsType(nextLayer, nextKind)) {
       return { ok: false, code: 'INVALID', message: `层级 ${nextLayer} 不允许类型 ${nextKind}` }
+    }
+    if (isImportedMemo(cur)) {
+      if (nextTitle !== cur.title || nextContent !== cur.content || nextLayer !== cur.layer || nextKind !== (cur.kind ?? cur.type)) {
+        return { ok: false, code: 'IMPORT_NEW_VERSION_REQUIRED' }
+      }
+      if (entries.some((row) => row.id !== id && row.status === 'active' && sameMemo(cur, row))) {
+        return { ok: false, code: 'USE_SUPERSEDE' }
+      }
+      if (opts.scope === 'global' || (opts.projectId && opts.projectId !== cur.projectId)) {
+        return { ok: false, code: 'SOURCE_SCOPE_REQUIRED' }
+      }
     }
     let nextScope = cur.scope ?? 'project'
     let nextProjectId = cur.projectId ?? null
@@ -443,9 +462,18 @@ export function openMemoryStore({
     if (old.locked) return { ok: false, code: 'LOCKED', message: '锁定记忆不得被覆盖，请先解锁' }
     const reason = typeof opts.reason === 'string' && opts.reason.trim() ? opts.reason.trim() : null
     if (old.type === 'Decision' && !reason) return { ok: false, code: 'REASON_REQUIRED' }
+    if (isImportedMemo(old) && opts.candidateId === undefined) return { ok: false, code: 'IMPORT_NEW_VERSION_REQUIRED' }
+    const candidate = opts.candidateId === undefined ? null : entries.find((x) => x.id === opts.candidateId)
+    if (opts.candidateId !== undefined && (!candidate || old.status !== 'active' || historical(old)
+      || candidate.status !== 'candidate' || candidate.approval !== 'Pending' || candidate.locked
+      || !sameMemo(candidate, old) || candidate.source.versionId === old.source.versionId
+      || candidate.scope !== old.scope)) {
+      return { ok: false, code: 'INVALID_REPLACEMENT_CANDIDATE' }
+    }
     // 修订产生新行，但语义归属必须沿用原条目：层级/类别/范围/项目/会话/来源
     // 都不该因为「只改正文」而漂移。只有 input 里显式给的字段才覆盖。
     // 此前这里不继承，projectId 会变成 null，新条目随即被 visibleTo() 排除。
+    const at = now()
     const e = normalizeEntry({
       layer: old.layer,
       kind: old.kind ?? old.type,
@@ -454,19 +482,26 @@ export function openMemoryStore({
       projectId: old.projectId,
       sessionId: old.sessionId,
       source: old.source,
-      ...input,
+      ...(candidate ? {} : input),
       actor: decision.actor,
       supersedes: id,
+      ...(candidate ? { content: candidate.content, title: candidate.title, source: candidate.source } : {}),
       version: old.version + 1,
-    }, now())
-    e.id = `mem-${crypto.randomUUID()}`
+    }, at)
+    e.id = candidate?.id ?? `mem-${crypto.randomUUID()}`
     e.logicalId = old.logicalId ?? old.id
-    Object.assign(e, { status: 'active', lifecycle: 'Active', verified: 'verified', verification: 'Verified', approval: 'Approved', approvedBy: decision.actor === 'user' ? 'user' : null, changeReason: reason, validAt: now(), createdAt: now(), updatedAt: now() })
+    Object.assign(e, { status: 'active', lifecycle: 'Active', verified: 'verified', verification: 'Verified', approval: 'Approved', approvedBy: decision.actor === 'user' ? 'user' : null, changeReason: reason, validAt: at, createdAt: candidate?.createdAt ?? at, updatedAt: at })
     const nextOld = {
       ...old, status: 'superseded', lifecycle: 'Superseded', supersededBy: e.id,
-      invalidAt: Number.isSafeInteger(old.invalidAt) ? old.invalidAt : now(), expiredAt: now(), updatedAt: now(),
+      invalidAt: Number.isSafeInteger(old.invalidAt) ? old.invalidAt : at, expiredAt: at, updatedAt: at,
     }
-    const res = commit(entries.map((x) => (x.id === id ? nextOld : x)).concat([e]), auditAppend('supersede', e.id, decision.actor, reason), decision)
+    const nextEntries = entries.map((row) => {
+      if (row.id === id) return nextOld
+      if (row.id === candidate?.id) return e
+      return row
+    })
+    if (!candidate) nextEntries.push(e)
+    const res = commit(nextEntries, auditAppend('supersede', e.id, decision.actor, reason), decision)
     return res.ok ? { ok: true, entry: e, previous: nextOld } : res
   }
 

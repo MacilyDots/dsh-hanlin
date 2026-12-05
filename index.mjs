@@ -12,6 +12,8 @@ import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
 import { createEventCollector } from './core/amc-events.mjs'
 import { writeFileAtomicSync } from './core/atomic-write.mjs'
 import { buildHandoff, validateHandoff, renderHandoff } from './core/handoff.mjs'
+import { importMemo, matchesMemo, memoSourceQuery } from './core/import-memo.mjs'
+import { resolveCurrent, readOriginal } from './core/readonly-core.mjs'
 import { induceCandidates } from './core/amc-induction.mjs'
 import {
   openExperienceStore, rankWithG4, recordRetrieval, transitionTrial,
@@ -855,7 +857,7 @@ export function apply(ctx, config = {}) {
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
       return store.setLock(id, locked === true, { gate, reason })
     },
-    supersede(trusted = {}, id, input = {}, reason) {
+    supersede(trusted = {}, id, input = {}, reason, candidateId) {
       if (disposed) return closed()
       const gate = trustedWriteGate(trusted)
       if (!gate) return { ok: false, code: 'UNAUTHORIZED' }
@@ -866,7 +868,7 @@ export function apply(ctx, config = {}) {
         return { ok: false, code: 'SCOPE_LAYER_CONFLICT', message: '全局律令只能保持 M4；当前没有范围控件，不能改为其他层级' }
       }
       // 普通修订沿用原层级/范围；显式传入的 input 优先。
-      return store.supersede(id, { layer: target.layer, kind: target.kind ?? target.type, ...input }, { gate, reason })
+      return store.supersede(id, { layer: target.layer, kind: target.kind ?? target.type, ...input }, { gate, reason, candidateId })
     },
     reject(trusted = {}, id, reason) {
       if (disposed) return closed()
@@ -1288,6 +1290,25 @@ export function apply(ctx, config = {}) {
       const limit = Math.min(200, Math.max(1, Number.isSafeInteger(limitRaw) && limitRaw > 0 ? limitRaw : 100))
 
       let filtered = store.all()
+      let current = null
+      const sourceId = u.searchParams.get('sourceId')
+      const sourceVersion = u.searchParams.get('version')
+      const project = u.searchParams.get('projectId')
+      if (project !== null || sourceId !== null || sourceVersion !== null) {
+        const resolved = resolveBodyProjectId(project)
+        if (!resolved.ok || !knownProjects.has(resolved.projectId)) return fromStore({ ok: false, code: resolved.code ?? 'PROJECT_UNKNOWN' })
+        filtered = filtered.filter((entry) => entry.projectId === resolved.projectId)
+        if (sourceId !== null || sourceVersion !== null) {
+          const source = memoSourceQuery(sourceId, sourceVersion, { allVersions: true })
+          if (!source.ok) return fromStore(source)
+          filtered = filtered.filter((entry) => matchesMemo(entry, resolved.projectId, source))
+          if (sourceId !== null) {
+            const resolvedCurrent = resolveCurrent(store, resolved.projectId, sourceId)
+            if (!resolvedCurrent.ok) return fromStore(resolvedCurrent)
+            current = resolvedCurrent.current
+          }
+        }
+      }
       if (status === 'locked') filtered = filtered.filter((e) => e.locked === true)
       else if (status && status !== 'all') filtered = filtered.filter((e) => e.status === status)
       if (layer) filtered = filtered.filter((e) => e.layer === layer)
@@ -1306,6 +1327,7 @@ export function apply(ctx, config = {}) {
         ok: true,
         total: filtered.length,
         counts: store.snapshot().counts,
+        ...(sourceId !== null ? { current } : {}),
         // 附 rev，供 UI 与 AMC 注入行 [记忆 id rev=xxxxxxxx] 对齐核对。
         entries: entries.map((e) => ({ ...e, rev: revisionOf(e).slice(0, 8), suggested: suggestClassification(e) })),
       })
@@ -1343,6 +1365,31 @@ export function apply(ctx, config = {}) {
           : undefined,
       }
       return fromStore(store.add(entryInput, { gate }))
+    })
+
+    // 导入备忘文本只产生候选，生效由人工审核。
+    route('/import-memo', ['POST'], async (request) => {
+      const body = await readBody(request)
+      const denied = requireConfirm(body)
+      if (denied) return denied
+      const pidRes = resolveBodyProjectId(body?.projectId)
+      if (!pidRes.ok || !knownProjects.has(pidRes.projectId)) return fromStore({ ok: false, code: pidRes.code ?? 'PROJECT_UNKNOWN' })
+      return fromStore(importMemo(store, dataDir, pidRes.projectId, {
+        sourceId: body?.sourceId,
+        version: body?.version,
+        markdown: body?.markdown,
+      }))
+    })
+
+    // 显式展开：按固定来源/版本读取精确原文。
+    route('/expand', ['GET'], async (request) => {
+      const u = new URL(request.url, 'http://localhost')
+      const pidRes = resolveBodyProjectId(u.searchParams.get('projectId'))
+      if (!pidRes.ok || !knownProjects.has(pidRes.projectId)) return fromStore({ ok: false, code: pidRes.code ?? 'PROJECT_UNKNOWN' })
+      return fromStore(readOriginal(store, dataDir, pidRes.projectId, {
+        sourceId: u.searchParams.get('sourceId') ?? '',
+        version: u.searchParams.get('version') ?? '',
+      }))
     })
 
     route('/verify', ['POST'], async (request) => {
@@ -1479,6 +1526,11 @@ export function apply(ctx, config = {}) {
       const denied = requireConfirm(body)
       if (denied) return denied
       if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
+      if (body.candidateId !== undefined) {
+        if (typeof body.candidateId !== 'string' || !body.candidateId) return fromStore({ ok: false, code: 'INVALID_REPLACEMENT_CANDIDATE' })
+        if (typeof body.reason !== 'string' || !body.reason.trim()) return fromStore({ ok: false, code: 'REASON_REQUIRED' })
+        return fromStore(service.supersede(uiTrusted, body.id, {}, body.reason, body.candidateId))
+      }
       if (typeof body?.content !== 'string' || !body.content.trim()) return json({ ok: false, error: '缺少新内容' }, 400)
       // 普通修订沿用原条目的层级/类别/项目/范围：只有显式传了的字段才覆盖。
       // 此前这里给 layer/kind 兜底 M2/Fact、给 projectId 兜底首个注册项目，

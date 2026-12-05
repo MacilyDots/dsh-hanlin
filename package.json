@@ -39,15 +39,20 @@
     ".": "./index.mjs",
     "./bridge": "./core/bridge.mjs",
     "./client": "./client.js",
+    "./mcp": "./mcp/stdio.mjs",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
+  },
+  "bin": {
+    "dsh-hanlin-mcp": "./mcp/stdio.mjs"
   },
   "files": [
     "index.mjs",
     "client.js",
     "cordis.patch.yml",
     "core/*.mjs",
+    "mcp/*.mjs",
     "tools/*.mjs",
     "locale/*.json",
     "README.md",

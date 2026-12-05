@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "description": "HanlinBench source-version lineage fixture; synthetic text only.",
+  "cases": [
+    {
+      "id": "source-versioned-read",
+      "projectId": "bench-core",
+      "sourceId": "wk-1",
+      "versions": {
+        "v1": "# WK-1\n\n> 工作事实：WK-1 的合成流程采用 v1 口径。\n尾标 V1\n",
+        "v2": "# WK-1\n\n> 工作事实：WK-1 的合成流程采用 v2 复核口径。\n尾标 V2\n"
+      },
+      "negativeControl": {
+        "id": "wrong-source-hash",
+        "expectedSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

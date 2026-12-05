@@ -29,6 +29,11 @@ for (const f of files) {
     skipped.push(f)
     continue
   }
+  // v011-regression 需要官方 cordis 提取物；没有 DSH_CORDIS_PATH 时跳过。
+  if (f === 'v011-regression.mjs' && !process.env.DSH_CORDIS_PATH) {
+    skipped.push(f)
+    continue
+  }
   const args = []
   if (f === 'packaged-boot.mjs') args.push(process.env.DSH_TEST_PACKAGE)
   const r = spawnSync(process.execPath, [path.join(testsDir, f), ...args], {
