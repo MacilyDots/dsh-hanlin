@@ -26,6 +26,29 @@ export const name = 'dsh-hanlin'
 export const version = '0.4.3'
 export const inject = ['tools']
 
+export function finalizeSubmitReceipt(_exec, outcome) {
+  if (!outcome) return undefined
+  if (outcome.isError === true) {
+    return [{ type: 'text', text: '不能宣称已存' }, ...(outcome.content ?? [])]
+  }
+  const [block] = outcome.content ?? []
+  // A policy may replace or redact content. Never reconstruct that result from its canonical value.
+  if (outcome.isError !== false || outcome.content?.length !== 1
+    || block?.type !== 'text' || typeof outcome.value !== 'string' || block.text !== outcome.value) return undefined
+  let result
+  try { result = JSON.parse(block.text) } catch { return undefined }
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return undefined
+  let receipt = '不能宣称已存'
+  if (result?.ok === true && typeof result.id === 'string' && result.id.trim()) {
+    if (result.duplicate === true) receipt = '已有这条'
+    if (result.duplicate === false && result.status === 'candidate'
+      && result.verification === 'Unverified' && result.approval === 'Pending') receipt = '已提交待审'
+    return [{ type: 'text', text: receipt === '不能宣称已存' ? receipt : `${receipt}（${result.id}）` }]
+  }
+  const code = typeof result?.code === 'string' && result.code.trim() ? `（${result.code}）` : ''
+  return [{ type: 'text', text: `不能宣称已存${code}` }]
+}
+
 const OUT_DEF = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 const MAX_RESULTS = 10
 const REVOCATION_CONTRACT = Object.freeze({
@@ -801,6 +824,7 @@ export function apply(ctx, config = {}) {
       if (!isAuthorized(trusted.sessionId)) return { ok: false, code: 'UNAUTHORIZED' }
       const project = scope.projectIdFor(trusted.cwd)
       if (!project.ok) return { ok: false, code: project.code }
+      if (isSensitiveText(`${input?.title ?? ''} ${input?.content ?? ''}`)) return { ok: false, code: 'SENSITIVE_CONTENT' }
       const suggested = suggestClassification(input)
       let layer = MEMORY_LAYERS.includes(input?.layer) ? input.layer : suggested.layer
       let kind = MEMORY_KINDS.includes(input?.kind) ? input.kind : (layer === 'M4' ? 'Rule' : suggested.kind)
@@ -1157,7 +1181,7 @@ export function apply(ctx, config = {}) {
 
   const submitTool = {
     name: 'hanlin_memory_submit',
-    description: 'Submit one candidate memory. Source-lean format: 1-3 high-density sentences with the conclusion/rule plus hard anchors (file path, command, parameter, error code, numeric limit); no greetings or process filler, and do not drop anchors for brevity. Fill layer when clear: M0 底档, M1 随记, M2 实录, M3 决议, M4 律令. Fill kind when clear: 事实(Fact), 决策(Decision), 主张(Claim), 假设(Hypothesis). M4 is fixed as 律令 and does not take a separate kind. Model cannot confirm, lock, overwrite or archive authoritative memory.',
+    description: 'Submit one candidate memory for human review. Use 1-3 dense sentences with concrete anchors such as file paths, commands, parameters, error codes, and applicable conditions. Use M3/Decision for decisions, M4/Rule for constraints, or M2/Fact for verified lessons where appropriate. The model cannot confirm, lock, overwrite, or archive authoritative memory.',
     parameters: {
       type: 'object',
       properties: {
@@ -1172,14 +1196,16 @@ export function apply(ctx, config = {}) {
       additionalProperties: false,
     },
     output: OUT_DEF,
+    finalizeContent: finalizeSubmitReceipt,
     async execute(args, exec) {
       if (disposed) return JSON.stringify({ ok: false, code: 'CLOSED' })
       const trusted = trustedFromExec(exec)
       if (!trusted.sessionId) return JSON.stringify({ ok: false, code: 'NO_TRUSTED_SESSION' })
-      const result = service.submitCandidate(trusted, args)
+      let result
+      try { result = service.submitCandidate(trusted, args) } catch { result = { ok: false, code: 'WRITE_FAILED' } }
       return JSON.stringify(result.ok
         ? { ok: true, id: result.entry.id, layer: result.entry.layer, kind: result.entry.kind,
-          status: result.entry.status, verification: result.entry.verification,
+          status: result.entry.status, verification: result.entry.verification, approval: result.entry.approval,
           duplicate: result.duplicate === true, reason: result.reason ?? null, relatedIds: result.relatedIds ?? [] }
         : { ok: false, code: result.code ?? 'DENIED', relatedIds: result.relatedIds ?? [] })
     },
@@ -1223,6 +1249,28 @@ export function apply(ctx, config = {}) {
   disposers.push(ctx.tools.register(searchTool))
   disposers.push(ctx.tools.register(submitTool))
   disposers.push(ctx.tools.register(checkupTool))
+
+  ctx.inject(['systemPrompt'], (promptCtx) => {
+    if (typeof promptCtx?.systemPrompt?.context !== 'function') return
+    const dispose = promptCtx.systemPrompt.context({
+      name: 'hanlin:active-memory-capture',
+      order: 902,
+      interpolate: false,
+      text: (assembleCtx) => {
+        try {
+          // 宿主每回合把注入写进同一条 user message；AMC/handoff 用同一形状读取会话。
+          const sessionId = assembleCtx?.agent?.session?.id ?? assembleCtx?.sessionId ?? assembleCtx?.session?.id
+          const cwd = assembleCtx?.agent?.session?.header?.cwd ?? assembleCtx?.cwd ?? assembleCtx?.session?.header?.cwd ?? null
+          if (disposed || paused || !sessionId || !cwd || !isAuthorized(sessionId)) return ''
+          const project = scope.projectIdFor(cwd)
+          // The scope contract deliberately admits unregistered cwd as an isolated cwd: default project.
+          if (!project.ok) return ''
+          return '翰林主动记忆：仅在任务明确收尾且工具可用时评估。本任务有新的可复用决定、约束或已核实教训时，在最终答复前调用 hanlin_memory_submit，整个收尾最多提交一条。保留项目、来源锚点和适用条件。跳过一次性排版、闲聊、重复、未核实或敏感内容。用户要求本轮不写时跳过。候选须经人工审核。回执由工具结果呈现，无可信工具结果时不得声称已存。'
+        } catch { return '' }
+      },
+    })
+    if (typeof promptCtx.effect === 'function') promptCtx.effect(() => dispose)
+  })
 
   const registerRoutes = (connection) => {
     if (!uiEnabled) return
