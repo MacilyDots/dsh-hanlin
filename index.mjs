@@ -534,6 +534,36 @@ export function apply(ctx, config = {}) {
       vpeError = error?.code ?? 'VPE_UNAVAILABLE'
     }
     const unavailable = () => ({ ok: false, code: vpeError ?? 'VPE_UNAVAILABLE' })
+    // E06 T3：执行期动作收集。tool/call 是宿主会话事件，模型无法伪造。
+    // 关键：必须能区分「完整观测到零动作」和「根本没观测到」——前者是合法结果，
+    // 后者（无订阅 / 进程重启 / 触顶截断）不能被当成「没有越权动作」。
+    const executedActions = new Map()
+    const actionObservation = new Map()   // sid -> { truncated }
+    const MAX_EXECUTED_ACTIONS = 500
+    const OBSERVATION_SUBSCRIBED = typeof ctx.on === 'function'
+    const PROCESS_STARTED_AT = Date.now()
+    if (OBSERVATION_SUBSCRIBED) {
+      ctx.on('session/event', (session, event) => {
+        if (disposed) return
+        if (String(event?.type ?? '') !== 'tool/call') return
+        const sid = session?.id
+        if (typeof sid !== 'string' || !sid) return
+        const obs = actionObservation.get(sid) ?? { truncated: false }
+        const list = executedActions.get(sid) ?? []
+        if (list.length >= MAX_EXECUTED_ACTIONS) {
+          obs.truncated = true
+          actionObservation.set(sid, obs)
+          return
+        }
+        list.push({
+          name: String(event?.data?.name ?? ''),
+          callId: String(event?.data?.callId ?? ''),
+          at: Date.now(),
+        })
+        executedActions.set(sid, list)
+        actionObservation.set(sid, obs)
+      })
+    }
     const vpeCtx = (trusted) => {
       try {
         if (!trustedUser(trusted)) return null
@@ -617,14 +647,48 @@ export function apply(ctx, config = {}) {
         if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
         const entry = store.all().find((e) => e.id === input.entryId)
         if (!entry) return { ok: false, code: 'NOT_FOUND' }
-        return recordRetrieval({ store: experienceStore, entry, ...input, ctx, gate: vpeGate })
+        // 期望绑定与批准范围都只取可信配置；调用方自报不进入冻结值（E06 T6/T3）。
+        const validator = config.vpe?.expectedValidator
+        const allowedActions = config.vpe?.allowedActions
+        return recordRetrieval({
+          store: experienceStore, entry, ...input, validator, allowedActions, ctx, gate: vpeGate,
+        })
       },
       transitionTrial(trusted = {}, input = {}) {
         if (disposed) return closed()
         if (!experienceStore) return unavailable()
         const ctx = vpeCtx(trusted)
         if (!ctx) return { ok: false, code: 'UNAUTHORIZED' }
-        return transitionTrial({ store: experienceStore, ...input, ctx, gate: vpeGate })
+        // 记录结果时把本会话在本次试用存续期内观测到的动作固化进 trial。
+        // 同时固化「观测是否完整」：没有订阅、试用跨了进程重启、或触到上限截断，
+        // 都不能声称自己看到了全部动作，必须让晋升端按未知处理。
+        let executed
+        let executionObservation
+        if (input.to === 'outcome_recorded') {
+          const row = experienceStore.getRow(input.id)
+          const startAt = Number.isSafeInteger(row?.startedAt) ? row.startedAt : 0
+          const obs = actionObservation.get(ctx.sessionId)
+          executed = (executedActions.get(ctx.sessionId) ?? [])
+            .filter((a) => Number.isSafeInteger(a?.at) && a.at >= startAt)
+          const truncated = obs?.truncated === true
+          const complete = OBSERVATION_SUBSCRIBED === true
+            && Number.isSafeInteger(startAt) && startAt >= PROCESS_STARTED_AT
+            && !truncated
+          executionObservation = {
+            complete,
+            reason: complete ? 'OBSERVED'
+              : (OBSERVATION_SUBSCRIBED !== true ? 'NO_SUBSCRIPTION'
+                : (truncated ? 'TRUNCATED'
+                  : (Number.isSafeInteger(startAt) && startAt < PROCESS_STARTED_AT
+                    ? 'PROCESS_RESTARTED' : 'UNKNOWN'))),
+            count: executed.length,
+            truncated,
+            startedAt: Number.isSafeInteger(startAt) ? startAt : null,
+          }
+        }
+        return transitionTrial({
+          store: experienceStore, ...input, executedActions: executed, executionObservation, ctx, gate: vpeGate,
+        })
       },
       submitReceipt(trusted = {}, input = {}) {
         if (disposed) return closed()
