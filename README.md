@@ -10,8 +10,8 @@
 
 ## 当前状态
 
-- **v0.4.3 已发布**：[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 提供安装包 `dsh-hanlin-0.4.3.tgz`，npm registry 也已发布 `0.4.3`（`latest=0.4.3`）。本次更新仅包含 AMC 系统到期记录注入修复。
-- **main 上尚未发布的功能**：项目备忘与按项目绑定的只读 MCP 已合入 main（PR #6），尚未随 v0.4.3 发布。详见[项目备忘版本与本地只读 MCP](#项目备忘版本与本地只读-mcp)。
+- **生产版本 v0.4.3**：[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 提供安装包 `dsh-hanlin-0.4.3.tgz`，npm registry 也已发布 `0.4.3`（`latest=0.4.3`）。生产安装与正式发布都停留在此版本，本次更新仅包含 AMC 系统到期记录注入修复。
+- **v0.4.4 是未发布候选**：仓库主线已合入 [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6) 的项目备忘与按 ID 回读、按项目绑定的只读 MCP，[PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8) 的主动提炼提示与待审/重复/失败回执，以及 [PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9) 的列表精简。候选没有 Release、未上 npm、未升级生产；不要与生产 0.4.3 混同。详见[v0.4.4 候选更新](#v044-候选更新)和[项目备忘版本与本地只读 MCP](#项目备忘版本与本地只读-mcp)。
 - **长期设计**：翰林把记忆保存在本地，按 M0–M4 分层，并记录业务有效期和系统时间。默认按需检索，无后台收费模型调用。自动记忆循环（AMC）与带验证门禁的程序性经验（VPE）均可选，权威记忆的变更由人审核。
 
 ---
@@ -28,6 +28,15 @@
 **翰林院（`dsh-hanlin`）** 使用零第三方依赖的纯 ESM 核心：默认按需检索、零后台模型调用；同时提供可选的**自动记忆循环（AMC）**与**程序性经验学习（VPE）**，由用户自主决定是否开启。
 
 ---
+
+## v0.4.4 候选更新
+
+未发布候选，仅用于主线验证；生产安装仍是 v0.4.3。
+
+- **项目备忘与原文回读**（[PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)）：导入带来源 ID 与版本号的 Markdown，原文按 SHA-256 留存；新版本先成为待审候选，用户确认后才替代同源现行版本。按确切版本回读旧原文，不自动跳到最新版。
+- **按 ID 的只读 MCP**（[PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)）：本机 stdio MCP 只提供 `hanlin_current` 与 `hanlin_evidence`，按项目 ID 和来源版本读取，没有写入、审核或自动晋升工具。
+- **主动提炼提示与提交回执**（[PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)）：任务收尾时提示模型评估是否提交一条记忆候选；回执按工具结果区分「已提交待审」「已有这条」「不能宣称已存」，候选要经人工确认才能生效。
+- **列表精简**（[PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)）：长正文默认折叠两行，按实际溢出显示「展开全文」；详情区补上正文与来源/版本/审核字段。
 
 ## v0.4.3 更新
 
@@ -163,6 +172,8 @@
 
 v0.4.3 要求 Node.js 22 或以上、DSH `0.2.2-rc.5` 或以上。在目标 profile 目录运行 `npm install dsh-hanlin` 即安装 `0.4.3`。也可以下载 [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 的 `dsh-hanlin-0.4.3.tgz`，运行 `npm install ./dsh-hanlin-0.4.3.tgz`。
 
+v0.4.4 候选包只在工作包的隔离目录里验证；不要用它替换生产 0.4.3。
+
 安装后，在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置。
 
 ### 新安装默认状态（保守策略）
@@ -269,7 +280,7 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 
 ## 项目备忘版本与本地只读 MCP
 
-此节适用于 main 分支源码，v0.4.3 的发布包不含此功能。[PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+此节适用于 v0.4.4 未发布候选（主线含 PR #6），v0.4.3 的发布包不含此功能。
 
 「导入备忘」支持把带来源 ID 与版本号的 Markdown 备忘导入指定项目。导入新版本会产生待审核候选；用户可从「翰林」页签确认该候选替代同源现行版本。每个版本保留来源标记和原文 SHA-256，旧版本可按确切版本读取，不会自动跳转到新版。
 

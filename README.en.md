@@ -12,8 +12,8 @@ Hanlin is a local memory plugin for **DeepSeek Harness (DSH)**. A handoff carrie
 
 ## Current status
 
-- **v0.4.3 is released.** [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) provides `dsh-hanlin-0.4.3.tgz`, and npm registry also publishes `0.4.3` (`latest=0.4.3`). This update contains only the AMC system-expired record fix.
-- **Unreleased on main.** Versioned project memos and project-bound read-only MCP landed in PR #6 and are absent from v0.4.3. [Versioned project memos and local read-only MCP](#versioned-project-memos-and-local-read-only-mcp)
+- **Production is v0.4.3.** [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) provides `dsh-hanlin-0.4.3.tgz`, and npm registry also publishes `0.4.3` (`latest=0.4.3`). Production installs and the published release stay on this version. This update contains only the AMC system-expired record fix.
+- **v0.4.4 is an unreleased candidate.** Main includes versioned memos with exact-version reads and a project-bound read-only MCP ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)), an active-memory prompt with candidate, duplicate, and failure receipts ([PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)), and denser memory cards ([PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)). The candidate has no Release, is not on npm, and has not been installed in production. Keep it separate from v0.4.3. See [v0.4.4 candidate changes](#v044-candidate-changes) and [Versioned project memos and local read-only MCP](#versioned-project-memos-and-local-read-only-mcp).
 - **Long-term design.** Memories stay local in M0–M4 layers with business validity and system time. Retrieval is on demand, with no background billable model calls. AMC and VPE are opt-in, and authoritative changes stay human-reviewed.
 
 ---
@@ -30,6 +30,15 @@ Long-running AI-assisted development and research hits four recurring problems w
 **Hanlin (`dsh-hanlin`)** is a pure-ESM core with zero third-party dependencies: retrieval on demand, zero background model calls. It also ships an optional **automatic memory cycle (AMC)** and **procedural experience learning (VPE)**, both switched on only by the user.
 
 ---
+
+## v0.4.4 candidate changes
+
+This is an unreleased candidate for mainline verification. Production installs remain on v0.4.3.
+
+- **Versioned memos and exact-version reads** ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)): import Markdown with a source ID and version. Each original is stored by SHA-256. A new version becomes a review candidate and replaces the current version only after the user confirms it. Older text stays readable by its exact version.
+- **Read-only MCP by ID** ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)): the local stdio MCP exposes only `hanlin_current` and `hanlin_evidence`. It reads by project and source version, with no write, review, or promotion tool.
+- **Active-memory prompt and submit receipts** ([PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)): at task close the model may submit one memory candidate for review. Receipts follow the tool result: submitted for review, duplicate, or `不能宣称已存` with the error code. A candidate needs human confirmation before it takes effect.
+- **Denser cards** ([PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)): long content clamps to two lines, with an expand action only when the text is clipped. Details include the full text and source, version, and review fields.
 
 ## What's new in v0.4.3
 
@@ -165,6 +174,8 @@ Hanlin keeps **layer (purpose)** and **kind (nature)** strictly separate to avoi
 
 v0.4.3 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. Run `npm install dsh-hanlin` from the target profile directory to install `0.4.3`. You can also download `dsh-hanlin-0.4.3.tgz` from [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) and run `npm install ./dsh-hanlin-0.4.3.tgz`.
 
+The v0.4.4 candidate is verified only inside the isolated workspace. Do not use it to replace a production v0.4.3 install.
+
 After installing, add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
 
 ### Default state on a fresh install (conservative policy)
@@ -272,7 +283,7 @@ node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance -
 
 ## Versioned project memos and local read-only MCP
 
-These features are available from the source on `main` and are absent from the v0.4.3 package. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+These features landed on `main` and are included in the local v0.4.4 candidate. They were absent from the v0.4.3 release. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
 
 The “Import memo” action accepts Markdown with a source ID and version. Importing a new version creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
 

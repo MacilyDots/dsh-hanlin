@@ -1,12 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.4.4（未发布候选）
+
+本节收集 PR #6、#8、#9 的改动。`package.json` 与 `index.mjs` 的版本元数据为 0.4.4；正式发布版与 npm `latest` 仍是 0.4.3。本候选没有 Release，未上 npm，也未升级生产。
 
 ### Added
 
-- Source-versioned project memo import stores each Markdown original by SHA-256, creates a review candidate, and lets the user replace the current version through the existing DSH `supersede` route.
-- Added the shared read-only source core and a local stdio MCP server exposing only `hanlin_current` and `hanlin_evidence`; each request reads the configured project from the committed Hanlin store.
-- Added synthetic Core and MCP regressions for exact historical reads, project binding, invalid arguments, and source-hash tampering.
+- Source-versioned project memo import stores each Markdown original by SHA-256, creates a review candidate, and lets the user replace the current version through the existing DSH `supersede` route. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+- Added the shared read-only source core and a local stdio MCP server exposing only `hanlin_current` and `hanlin_evidence`; each request reads the configured project from the committed Hanlin store. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+- Added synthetic Core and MCP regressions for exact historical reads, project binding, invalid arguments, and source-hash tampering. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+- 模型在任务明确收尾且工具可用时，可以提交一条记忆候选供人工审核，每次收尾最多一条。提交回执只按工具实际结果渲染：待审候选显示「已提交待审（ID）」，重复显示「已有这条（ID）」，拒绝或异常显示「不能宣称已存」及错误码；敏感文本返回 `SENSITIVE_CONTENT`。回执不把候选写成 Active，也不代替人工确认。[PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)
+- 列表卡片把长正文在 DOM 内折叠为两行，只有实际被截断时才出现「展开全文」；展开后可读原文。详情区同时显示正文与来源/版本/审核字段。来源标记、版本、审核入口保留。[PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)
+
+### Changed
+
+- 版本元数据统一到 0.4.4；README 中英文与 CHANGELOG 明确 0.4.4 是未发布候选，生产 0.4.3 与主线功能分开。旧版本记录与发布说明保持原样。
 
 ## 0.4.3
 
