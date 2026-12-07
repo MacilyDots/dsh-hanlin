@@ -12,8 +12,8 @@ Hanlin is a local memory plugin for **DeepSeek Harness (DSH)**. A handoff carrie
 
 ## Current status
 
-- **Production is v0.4.3.** [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) provides `dsh-hanlin-0.4.3.tgz`, and npm registry also publishes `0.4.3` (`latest=0.4.3`). Production installs and the published release stay on this version. This update contains only the AMC system-expired record fix.
-- **v0.4.4 is an unreleased candidate.** Main includes versioned memos with exact-version reads and a project-bound read-only MCP ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)), an active-memory prompt with candidate, duplicate, and failure receipts ([PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)), and denser memory cards ([PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)). The candidate has no Release, is not on npm, and has not been installed in production. Keep it separate from v0.4.3. See [v0.4.4 candidate changes](#v044-candidate-changes) and [Versioned project memos and local read-only MCP](#versioned-project-memos-and-local-read-only-mcp).
+- Get the package from [GitHub Release v0.4.4](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.4) or install `dsh-hanlin@0.4.4` from npm. Publishing a new release does not upgrade an existing DSH installation.
+- **v0.4.4** includes versioned project memos and exact-version reads through a project-bound, read-only MCP server ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)), proactive memory prompts and candidate receipts ([PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)), and compact memory cards ([PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)). See [What's new in v0.4.4](#whats-new-in-v044) and [Versioned project memos and local read-only MCP](#versioned-project-memos-and-local-read-only-mcp).
 - **Long-term design.** Memories stay local in M0–M4 layers with business validity and system time. Retrieval is on demand, with no background billable model calls. AMC and VPE are opt-in, and authoritative changes stay human-reviewed.
 
 ---
@@ -31,9 +31,9 @@ Long-running AI-assisted development and research hits four recurring problems w
 
 ---
 
-## v0.4.4 candidate changes
+## What's new in v0.4.4
 
-This is an unreleased candidate for mainline verification. Production installs remain on v0.4.3.
+This release improves project memos, memory submission receipts, and the review UI. The isolated DSH Web checks used synthetic data; they do not verify Electron Desktop or real-model utility.
 
 - **Versioned memos and exact-version reads** ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)): import Markdown with a source ID and version. Each original is stored by SHA-256. A new version becomes a review candidate and replaces the current version only after the user confirms it. Older text stays readable by its exact version.
 - **Read-only MCP by ID** ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)): the local stdio MCP exposes only `hanlin_current` and `hanlin_evidence`. It reads by project and source version, with no write, review, or promotion tool.
@@ -172,9 +172,9 @@ Hanlin keeps **layer (purpose)** and **kind (nature)** strictly separate to avoi
 
 ## Install and conservative defaults
 
-v0.4.3 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. Run `npm install dsh-hanlin` from the target profile directory to install `0.4.3`. You can also download `dsh-hanlin-0.4.3.tgz` from [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) and run `npm install ./dsh-hanlin-0.4.3.tgz`.
+v0.4.4 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. In the target profile, run `npm install dsh-hanlin@0.4.4`. Alternatively, download the [v0.4.4 package](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.4) and run `npm install ./dsh-hanlin-0.4.4.tgz`.
 
-The v0.4.4 candidate is verified only inside the isolated workspace. Do not use it to replace a production v0.4.3 install.
+Before upgrading an existing install, back up the target profile's memory data and check compatibility in an isolated profile.
 
 After installing, add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
 
@@ -283,7 +283,7 @@ node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance -
 
 ## Versioned project memos and local read-only MCP
 
-These features landed on `main` and are included in the local v0.4.4 candidate. They were absent from the v0.4.3 release. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+Versioned project memos and the read-only MCP server are available in v0.4.4, not in the v0.4.3 release. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
 
 The “Import memo” action accepts Markdown with a source ID and version. Importing a new version creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
 
@@ -291,7 +291,7 @@ Originals live under `imported-memos/` inside the configured Hanlin data directo
 
 The source includes `mcp/stdio.mjs`, a local read-only MCP server with two tools: `hanlin_current` and `hanlin_evidence`. It exposes no write, review, automatic writeback, or permission-escalation tools. The project ID and store directory are supplied only in the server configuration; MCP requests cannot select a project or arbitrary file. Every tool call rereads the committed `memory.json`, so a running MCP process can observe versions later committed by DSH.
 
-Configure this stdio server in your Antigravity workspace. Point the script path to a local checkout of `main`, and set the data directory and project ID for that workspace. Check the server name and bound project before calling either tool.
+Configure this stdio server in your Antigravity workspace. Point the script path to `mcp/stdio.mjs` in an installed v0.4.4 package, and set the data directory and project ID authorized for that workspace. Check the server name and bound project before calling either tool.
 
 ```json
 {
