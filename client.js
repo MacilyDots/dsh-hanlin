@@ -336,10 +336,6 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 6px;
 }
-.hl-time {
-  font-size: 11px;
-  color: var(--hl-muted);
-}
 .hl-note {
   margin: 10px 0 0;
   font-size: 11px;
@@ -359,6 +355,16 @@ window.__ModuleLoader__.load({
   word-break: break-word;
   overflow-wrap: anywhere;
   color: var(--hl-fg);
+}
+.hl-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .hl-classify-bar {
   display: flex;
@@ -530,6 +536,33 @@ window.__ModuleLoader__.load({
       } catch {
         return String(ts)
       }
+    }
+
+    // 折叠预览：DOM 里始终是完整正文，只用 CSS 限两行；只有实际被截断时才出现展开动作。
+    function PreviewText({ content, expanded, onToggle }) {
+      const boxRef = React.useRef(null)
+      const [clipped, setClipped] = React.useState(false)
+      React.useLayoutEffect(() => {
+        const el = boxRef.current
+        if (!el) return
+        const measure = () => {
+          if (!expanded) setClipped(el.scrollHeight > el.clientHeight + 1)
+        }
+        measure()
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(measure)
+        observer.observe(el)
+        return () => observer.disconnect()
+      }, [content, expanded])
+      return h('div', { className: 'hl-card-body' },
+        h('div', { ref: boxRef, className: expanded ? undefined : 'hl-preview' }, content),
+        clipped ? h('button', {
+          type: 'button',
+          className: 'hl-btn sm',
+          style: { marginTop: 4 },
+          'aria-expanded': expanded ? 'true' : 'false',
+          onClick: onToggle,
+        }, expanded ? '收起' : '展开全文') : null)
     }
 
     function defaultDraftFor(r) {
@@ -1176,8 +1209,6 @@ window.__ModuleLoader__.load({
           rows.map((r) => {
             const isExpanded = expanded[r.id] === true
             const showDetail = detailIds[r.id] === true
-            const longText = (r.content || '').length > 180
-            const displayText = longText && !isExpanded ? `${r.content.slice(0, 180)}...` : r.content
             const isBusy = busyId === r.id
             const source = memoSource(r)
             const review = memoReview?.id === r.id ? memoReview : null
@@ -1204,18 +1235,14 @@ window.__ModuleLoader__.load({
                   source ? h('span', { className: 'hl-pill' }, `${source.sourceId} · 来源版本 ${source.version}`) : null,
                   r.locked ? h('span', { className: 'hl-pill accent' }, '已锁定') : null,
                   r.scope === 'global' ? h('span', { className: 'hl-pill' }, '全局') : null,
-                  r.projectId ? h('span', { className: 'hl-pill' }, r.projectId) : null),
-                h('span', { className: 'hl-time' }, `更新于 ${formatTime(r.updatedAt)}`)),
+                  r.projectId ? h('span', { className: 'hl-pill' }, r.projectId) : null)),
 
               showDistinctTitle ? h('div', { className: 'hl-card-title' }, r.title) : null,
-              h('div', { className: 'hl-card-body' },
-                displayText,
-                longText ? h('button', {
-                  type: 'button',
-                  className: 'hl-btn sm',
-                  style: { marginLeft: 8 },
-                  onClick: () => setExpanded((prev) => ({ ...prev, [r.id]: !isExpanded })),
-                }, isExpanded ? '收起记忆正文' : '展开记忆正文') : null),
+              h(PreviewText, {
+                content: r.content,
+                expanded: isExpanded,
+                onToggle: () => setExpanded((prev) => ({ ...prev, [r.id]: !isExpanded })),
+              }),
 
               original ? h('div', { className: 'hl-drawer', 'aria-label': `来源原文 ${source.version}` },
                 h('div', { className: 'hl-meta' }, `来源原文 ${source.sourceId} · ${source.version}`),
@@ -1286,7 +1313,7 @@ window.__ModuleLoader__.load({
                   h('option', { value: 'global' }, '全局生效')) : null) : null,
 
               h('div', { className: 'hl-card-foot' },
-                h('span', { className: 'hl-meta' }, `${r.id} · ${r.actor || 'user'} · v${r.version || 1}${r.rev ? ` · rev=${r.rev}` : ''}`),
+                h('span', { className: 'hl-meta' }, `v${r.version || 1}${Number.isSafeInteger(r.invalidAt) && r.invalidAt > 0 ? ` · 有效至 ${formatTime(r.invalidAt)}` : ''}`),
                 h('div', { className: 'hl-actions' },
                   h('button', {
                     type: 'button',
@@ -1480,23 +1507,28 @@ window.__ModuleLoader__.load({
                     },
                   }, '取消'))) : null,
 
-              showDetail ? h('pre', { className: 'hl-detail' }, JSON.stringify({
-                id: r.id,
-                logicalId: r.logicalId,
-                version: r.version,
-                supersedes: r.supersedes,
-                supersededBy: r.supersededBy,
-                verification: r.verification,
-                approval: r.approval,
-                approvedBy: r.approvedBy ?? null,
-                source: r.source,
-                validAt: formatTime(r.validAt),
-                invalidAt: formatTime(r.invalidAt),
-                createdAt: formatTime(r.createdAt),
-                archivedAt: formatTime(r.archivedAt),
-                expiredAt: formatTime(r.expiredAt),
-                changeReason: r.changeReason ?? null,
-              }, null, 2)) : null)
+              showDetail ? h(React.Fragment, null,
+                h('div', { className: 'hl-card-body hl-detail-body' }, r.content),
+                h('pre', { className: 'hl-detail' }, JSON.stringify({
+                  id: r.id,
+                  logicalId: r.logicalId,
+                  actor: r.actor || 'user',
+                  version: r.version,
+                  rev: r.rev,
+                  updatedAt: formatTime(r.updatedAt),
+                  supersedes: r.supersedes,
+                  supersededBy: r.supersededBy,
+                  verification: r.verification,
+                  approval: r.approval,
+                  approvedBy: r.approvedBy ?? null,
+                  source: r.source,
+                  validAt: formatTime(r.validAt),
+                  invalidAt: formatTime(r.invalidAt),
+                  createdAt: formatTime(r.createdAt),
+                  archivedAt: formatTime(r.archivedAt),
+                  expiredAt: formatTime(r.expiredAt),
+                  changeReason: r.changeReason ?? null,
+                }, null, 2))) : null)
           })))
     }
 
