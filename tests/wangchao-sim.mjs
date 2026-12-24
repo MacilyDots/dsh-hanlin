@@ -11,7 +11,8 @@ import { createBridge, BRIDGE_CONTRACT_VERSION, getCapabilities } from '../core/
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hanlin-wc-'))
 const file = path.join(dir, 'memory.json')
 const owner = userGate({ confirmed: true, projectId: 'project-alpha' })
-const store = openMemoryStore({ file, gate: owner })
+// Legacy single-writer simulation: keep one persistent writer epoch.
+const store = openMemoryStore({ file, gate: owner, lockMode: 'exclusive' })
 const epoch = () => store.writerInfo().epoch
 
 /** 宿主侧：token 绑定身份与任期。模型无法伪造，因为它拿不到这张表。 */
@@ -158,14 +159,14 @@ try {
 
   // 12. 并发写入：同一文件第二个 store 必须被拒。
   assert.equal(store.search({ q: 'hanlin-data' }).length > 0, true, '并发场景前先确认检索可用')
-  assert.throws(() => openMemoryStore({ file, gate: owner }), (e) => e.code === 'LOCK_HELD')
+  assert.throws(() => openMemoryStore({ file, gate: owner, lockMode: 'exclusive' }), (e) => e.code === 'LOCK_HELD')
 
   // 13. 崩溃恢复：残留临时文件时 fail-closed，不猜状态。
   store.close()
   fs.writeFileSync(`${file}.deadbeef.tmp`, '{"half":true}')
-  assert.throws(() => openMemoryStore({ file, gate: owner }), /ORPHAN_TMP|不可确认/)
+  assert.throws(() => openMemoryStore({ file, gate: owner, lockMode: 'exclusive' }), /ORPHAN_TMP|不可确认/)
   fs.rmSync(`${file}.deadbeef.tmp`, { force: true })
-  const reopened = openMemoryStore({ file, gate: owner })
+  const reopened = openMemoryStore({ file, gate: owner, lockMode: 'exclusive' })
   assert.equal(reopened.all().length > 0, true, '清理残留后数据完好')
   reopened.close()
 

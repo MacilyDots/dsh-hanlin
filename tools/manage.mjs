@@ -3,7 +3,7 @@
 // The CLI never falls back to cwd for the data directory.
 import fs from 'node:fs'
 import path from 'node:path'
-import { openMemoryStore, openExperienceStore, checkMemory, userGate, maintenanceGate, currentView, queryBitemporal } from '../core/index.mjs'
+import { openMemoryStore, openExperienceStore, checkMemory, userGate, maintenanceGate, currentView, queryBitemporal, compileProjectBrief } from '../core/index.mjs'
 
 const argv = process.argv.slice(2)
 const get = (name, fallback = null) => {
@@ -25,6 +25,7 @@ const COMMANDS = {
   supersede: '版本替代（--id --content --confirm）',
   lock: '锁定（--id --confirm）', unlock: '解锁（--id --confirm）',
   archive: '归档（--id --confirm）', checkup: '只读体检（重复/过期/冲突）',
+  brief: '只读预览项目现行简报（--project）',
   vpe: '经验库状态（行数/审计/暂停原因）',
   import: '维护态导入快照（--file --maintenance --confirm --maintenance-token）',
 }
@@ -61,6 +62,21 @@ function run() {
       out.hint = '只读命令不创建目录；请检查 --data-dir 或先运行一次写命令。'
       console.log(JSON.stringify(out, null, 2))
       process.exitCode = 1
+      return
+    }
+    // WP2：brief 是纯离线只读预览 —— 直接读 memory.json 快照，不开写锁、不建目录、不写任何文件。
+    if (command === 'brief') {
+      const projectId = get('project')
+      if (!projectId) throw new Error('brief requires --project <projectId>')
+      const raw = fs.readFileSync(path.join(out.dataDir, 'memory.json'), 'utf8')
+      const snapshot = JSON.parse(raw)
+      const entries = Array.isArray(snapshot?.entries) ? snapshot.entries : []
+      const nowRaw = get('now')
+      const briefNow = nowRaw === null ? Date.now() : Number(nowRaw)
+      out.result = { ...compileProjectBrief(entries, { projectId, now: briefNow }), readOnly: true }
+      out.ok = out.result?.ok !== false
+      console.log(JSON.stringify(out, null, 2))
+      process.exitCode = out.ok ? 0 : 1
       return
     }
     if (WRITE_COMMANDS.has(command)) fs.mkdirSync(out.dataDir, { recursive: true })

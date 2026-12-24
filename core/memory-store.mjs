@@ -7,7 +7,7 @@ import {
   normalizeEntry, validateEntry, dedupeKeyOf, isConflict, searchEntries, searchEntriesLegacy, buildIndex, tokenize,
   layerAllowsType, MEMORY_LAYERS, MEMORY_KINDS,
 } from './memory-model.mjs'
-import { acquireWriterLock, canonicalKey } from './file-lock.mjs'
+import { acquireWriterLock, canonicalKey, canonicalPath, readEpochFile, sleepSync } from './file-lock.mjs'
 import { writeFileAtomicSync } from './atomic-write.mjs'
 import { buildSearchIndex } from './retrieval.mjs'
 import { createWriteGate, ACTOR_RANK } from './policy.mjs'
@@ -41,6 +41,7 @@ export function openMemoryStore({
   fsImpl = fs,
   now = Date.now,
   maxEntries = MAX_ENTRIES,
+  lockMode = 'short',
   // 与插件默认一致：旧算法为默认（零退化），bm25-v2 显式启用。
   searchEngine = 'lexical-v1',
   gate = createWriteGate({ actor: 'system', confirmed: false, source: 'unspecified' }),
@@ -48,6 +49,7 @@ export function openMemoryStore({
 } = {}) {
   if (typeof file !== 'string' || !file) throw new Error('记忆库缺文件路径')
   if (!gate || typeof gate.decide !== 'function') throw new Error('WriteGate 无效')
+  if (!['short', 'exclusive'].includes(lockMode)) throw new Error('lockMode 必须是 short 或 exclusive')
   const key = canonicalKey(file, fsImpl)
   const registry = (() => {
     if (!(globalThis[WRITER_KEY] instanceof Map)) globalThis[WRITER_KEY] = new Map()
@@ -55,21 +57,30 @@ export function openMemoryStore({
   })()
   if (registry.has(key)) throw Object.assign(new Error('记忆库已有活跃写者'), { code: 'LOCK_HELD' })
 
-  let lock
-  try { lock = acquireWriterLock({ file, fsImpl }) } catch (e) {
-    if (e?.code === 'LOCK_HELD') throw e
-    throw Object.assign(new Error(`无法获取写入锁：${e?.message ?? e}`), { code: 'LOCK_UNKNOWN' })
+  const exclusive = lockMode === 'exclusive'
+  let lock = null
+  let registryToken = null
+  if (exclusive) {
+    registryToken = { key, openedAt: now(), mode: 'exclusive' }
+    registry.set(key, registryToken)
+    try { lock = acquireWriterLock({ file, fsImpl, attempts: 20, intervalMs: 25 }) } catch (e) {
+      registry.delete(key)
+      if (e?.code === 'LOCK_HELD') throw e
+      throw Object.assign(new Error(`无法获取写入锁：${e?.message ?? e}`), { code: 'LOCK_UNKNOWN' })
+    }
   }
-  const token = { key, openedAt: now() }
-  registry.set(key, token)
-  const target = lock.canonical
+  const target = lock?.canonical ?? canonicalPath(file, fsImpl)
   const dir = path.dirname(target)
   const base = path.basename(target)
   const tmpPrefix = `${base.toLowerCase()}.`
+  const epochPath = `${target}.epoch`
   let entries = []
   let audit = []
   let closed = false
   let halted = null
+  let txLock = null
+  let diskEpoch = 0
+  let lastFingerprint = null
   let indexCache = null
   // ponytail: 单份语料索引，commit/load 时失效；收窄过滤的查询会临时重建。
   let searchCache = null
@@ -85,36 +96,82 @@ export function openMemoryStore({
     }
   }
 
-  function load() {
-    assertNoTmp()
-    let raw
-    try { raw = fsImpl.readFileSync(target, 'utf8') } catch (e) {
-      if (e?.code === 'ENOENT') { entries = []; audit = []; return }
-      throw new Error('记忆库不可读，已暂停', { cause: e })
+  // Windows may briefly deny a read while another process atomically replaces the
+  // target. A lock-free read never treats a transient .tmp as an orphan: freshness
+  // is decided from the committed file plus the append-only epoch size.
+  const READ_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+  function fingerprint() {
+    const one = (p) => {
+      try { const s = fsImpl.statSync(p); return `${s.mtimeMs}:${s.size}` } catch (e) {
+        if (e?.code === 'ENOENT') return 'missing'
+        throw new Error('记忆库状态不可读，已暂停', { cause: e })
+      }
     }
-    let data
-    try { data = JSON.parse(raw) } catch (e) { throw new Error('记忆库不可解析，已暂停', { cause: e }) }
-    if (data?.version !== MEMORY_VERSION || !Array.isArray(data.entries)) throw new Error('记忆库格式非法，已暂停')
+    // Both fields are required: Windows can reuse mtime and size on a fast rewrite,
+    // while every lock transaction appends to the epoch log and changes its size.
+    return `${one(target)}|${one(epochPath)}`
+  }
+
+  function load() {
+    let raw = null
+    let stable = false
+    let lastError = null
+    for (let attempt = 0; attempt < 8 && !stable; attempt += 1) {
+      const before = fingerprint()
+      try {
+        raw = fsImpl.readFileSync(target, 'utf8')
+      } catch (e) {
+        if (e?.code === 'ENOENT') raw = null
+        else if (READ_RETRY_CODES.has(e?.code)) {
+          lastError = e
+          sleepSync(5 * (attempt + 1))
+          continue
+        } else throw new Error('记忆库不可读，已暂停', { cause: e })
+      }
+      const after = fingerprint()
+      if (before !== after) { sleepSync(3); continue }
+      stable = true
+      lastFingerprint = after
+    }
+    if (!stable) {
+      if (lastError) throw new Error('记忆库读取持续被占用，已暂停', { cause: lastError })
+      throw new Error('记忆库在读取期间持续变化，已暂停')
+    }
+    let data = null
+    if (raw !== null) {
+      try { data = JSON.parse(raw) } catch (e) { throw new Error('记忆库不可解析，已暂停', { cause: e }) }
+      if (data?.version !== MEMORY_VERSION || !Array.isArray(data.entries)) throw new Error('记忆库格式非法，已暂停')
+    }
+    let parsedEpoch = readEpochFile(epochPath, fsImpl)
+    if (!parsedEpoch && Number.isSafeInteger(data?.epoch)) parsedEpoch = data.epoch
     const ids = new Set()
-    for (const e of data.entries) {
+    for (const e of data?.entries ?? []) {
       validateEntry(e)
       if (ids.has(e.id)) throw new Error(`记忆库存在重复 id：${e.id}，已暂停`)
       ids.add(e.id)
     }
-    entries = data.entries
-    audit = Array.isArray(data.audit) ? data.audit.slice(-MAX_AUDIT) : []
+    diskEpoch = parsedEpoch
+    entries = data?.entries ?? []
+    audit = Array.isArray(data?.audit) ? data.audit.slice(-MAX_AUDIT) : []
     indexCache = null
     searchCache = null
   }
 
+  function refreshForRead() {
+    if (lastFingerprint !== null && fingerprint() === lastFingerprint) return
+    load()
+  }
+
   function writePayload(nextEntries, nextAudit) {
-    const payload = JSON.stringify({ version: MEMORY_VERSION, epoch: lock.epoch, entries: nextEntries, audit: nextAudit }, null, 2)
+    const active = txLock ?? lock
+    if (!active) throw Object.assign(new Error('当前没有写事务锁'), { code: 'LOCK_LOST' })
+    const payload = JSON.stringify({ version: MEMORY_VERSION, epoch: active.epoch, entries: nextEntries, audit: nextAudit }, null, 2)
     try {
       writeFileAtomicSync(target, payload, {
         fsImpl,
         mode: 0o600,
         fsync: true,
-        beforeRename: () => lock.assert(),
+        beforeRename: () => active.assert(),
         cleanupOnError: false,
       })
     } catch (e) {
@@ -123,7 +180,10 @@ export function openMemoryStore({
     }
   }
 
-  function authorize(operation, payload, callGate, opts = {}) {
+  // Pure, filesystem-free policy decision. Every writer runs this before touching
+  // the lock (so an agent cannot inflate the epoch log) and again on the fresh disk
+  // state while holding its transaction lock.
+  function authorizePolicy(operation, payload, callGate, opts = {}) {
     if (closed) return { ok: false, code: 'CLOSED', message: '记忆库已关闭' }
     if (halted) return { ok: false, code: 'HALTED', message: `记忆库已暂停：${halted}` }
     const maintenanceOperation = MAINTENANCE_OPS.has(operation)
@@ -139,10 +199,6 @@ export function openMemoryStore({
       if (!invoked.ok) return invoked
       if (invoked.maintenance !== true || invoked.actor !== 'user' || invoked.confirmed !== true) {
         return { ok: false, code: 'INVALID_MAINTENANCE_GATE' }
-      }
-      try { lock.assert() } catch (e) {
-        halted = String(e?.message ?? e)
-        return { ok: false, code: e?.code ?? 'LOCK_LOST' }
       }
       return { ok: true, actor: 'user', confirmed: true, maintenance: true }
     }
@@ -170,11 +226,65 @@ export function openMemoryStore({
     // must not be able to turn an agent decision into user authority for approval ops.
     if (operation !== 'add' && effective.actor !== 'user') return { ok: false, code: 'ACTOR_DENIED' }
     if (effective.actor === 'user' && effective.confirmed !== true) return { ok: false, code: 'CONFIRMATION_REQUIRED' }
-    try { lock.assert() } catch (e) {
-      halted = String(e?.message ?? e)
-      return { ok: false, code: e?.code ?? 'LOCK_LOST' }
-    }
     return effective
+  }
+
+  function lockError(e) {
+    return Object.assign(new Error(`无法获取写入锁：${e?.message ?? e}`), { code: e?.code === 'LOCK_HELD' ? 'LOCK_HELD' : 'LOCK_UNKNOWN' })
+  }
+
+  function withWriteLock(operation, payload, opts, fn) {
+    const preflight = authorizePolicy(operation, payload, opts.gate, opts)
+    if (!preflight.ok) return preflight
+
+    // Exclusive is the maintenance/legacy mode: one persistent writer token is held
+    // from open through close. It still reloads and rechecks before every commit.
+    if (exclusive) {
+      assertNoTmp()
+      load()
+      diskEpoch = lock.epoch
+      const decision = authorizePolicy(operation, payload, opts.gate, opts)
+      if (!decision.ok) return decision
+      return fn(decision)
+    }
+
+    for (let attempt = 0; attempt <= 20; attempt += 1) {
+      if (closed) return { ok: false, code: 'CLOSED', message: '记忆库已关闭' }
+      if (halted) return { ok: false, code: 'HALTED', message: `记忆库已暂停：${halted}` }
+      if (registry.has(key)) {
+        if (attempt < 20) { sleepSync(25); continue }
+        return { ok: false, code: 'LOCK_HELD', message: '记忆空间已有活跃写者' }
+      }
+      const token = { key, openedAt: now(), mode: 'short' }
+      registry.set(key, token)
+      let acquired
+      try {
+        acquired = acquireWriterLock({ file, fsImpl, attempts: 20, intervalMs: 25 })
+      } catch (e) {
+        if (registry.get(key) === token) registry.delete(key)
+        if (e?.code === 'LOCK_HELD') return { ok: false, code: 'LOCK_HELD', message: '记忆空间已有活跃写者' }
+        throw lockError(e)
+      }
+      registryToken = token
+      txLock = acquired
+      try {
+        // A real orphan is fatal only to writers. Freshness is re-read after taking
+        // the lock so dedupe, revival, conflict and lock gates see the latest state.
+        assertNoTmp()
+        load()
+        diskEpoch = acquired.epoch
+        const decision = authorizePolicy(operation, payload, opts.gate, opts)
+        if (!decision.ok) return decision
+        return fn(decision)
+      } finally {
+        txLock = null
+        try { acquired.release() } finally {
+          if (registry.get(key) === token) registry.delete(key)
+          registryToken = null
+        }
+      }
+    }
+    return { ok: false, code: 'LOCK_HELD', message: '记忆空间已有活跃写者' }
   }
 
   function commit(nextEntries, nextAudit, decision, writeMemoSource) {
@@ -188,13 +298,16 @@ export function openMemoryStore({
       const result = writeMemoSource()
       if (!result.ok) return result
     }
+    const active = txLock ?? lock
     writePayload(nextEntries, nextAudit)
     // Disk commit succeeded first; only now promote the authoritative in-memory state.
     entries = nextEntries
     audit = nextAudit
     indexCache = null
     searchCache = null
-    try { lock.assert() } catch (e) {
+    diskEpoch = active.epoch
+    lastFingerprint = fingerprint()
+    try { active.assert() } catch (e) {
       halted = String(e?.message ?? e)
       return { ok: false, code: 'COMMIT_UNCERTAIN', message: '磁盘已提交但写入权在提交后失效，已暂停' }
     }
@@ -243,9 +356,7 @@ export function openMemoryStore({
     return Number.isSafeInteger(at) && now() - at <= REJECTION_WINDOW_MS
   }
 
-  function add(input, opts = {}) {
-    const decision = authorize('add', { entry: input }, opts.gate)
-    if (!decision.ok) return decision
+  function addLocked(input, opts, decision) {
     // 容量检查原本只在 commit 里，导致库满时每次写入
     // 仍要跑完去重、相似度、冲突扫描（10000 条实测 475ms/次）才被拒。
     // 这里前置判定：先保持"同正文幂等"语义，再直接返回 CAPACITY。
@@ -354,9 +465,11 @@ export function openMemoryStore({
     return res.ok ? { ok: true, entry: e, conflicts, relatedIds, reason: reviewReason } : res
   }
 
-  function verify(id, opts = {}) {
-    const decision = authorize('verify', { id, force: opts.force === true }, opts.gate)
-    if (!decision.ok) return decision
+  function add(input, opts = {}) {
+    return withWriteLock('add', { entry: input }, opts, (decision) => addLocked(input, opts, decision))
+  }
+
+  function verifyLocked(id, opts, decision) {
     const idx = entries.findIndex((x) => x.id === id)
     if (idx < 0) return { ok: false, code: 'NOT_FOUND' }
     const cur = entries[idx]
@@ -438,10 +551,13 @@ export function openMemoryStore({
     return res.ok ? { ok: true, entry: next } : res
   }
 
-  function setLock(id, locked, opts = {}) {
+  function verify(id, opts = {}) {
+    return withWriteLock('verify', { id, force: opts.force === true }, opts,
+      (decision) => verifyLocked(id, opts, decision))
+  }
+
+  function setLockLocked(id, locked, opts, decision) {
     const op = locked === true ? 'setLock' : 'unlock'
-    const decision = authorize(op, { id, locked }, opts.gate)
-    if (!decision.ok) return decision
     const idx = entries.findIndex((x) => x.id === id)
     if (idx < 0) return { ok: false, code: 'NOT_FOUND' }
     const next = {
@@ -454,9 +570,12 @@ export function openMemoryStore({
     return res.ok ? { ok: true, entry: next } : res
   }
 
-  function supersede(id, input, opts = {}) {
-    const decision = authorize('supersede', { id, reason: opts.reason }, opts.gate)
-    if (!decision.ok) return decision
+  function setLock(id, locked, opts = {}) {
+    const op = locked === true ? 'setLock' : 'unlock'
+    return withWriteLock(op, { id, locked }, opts, (decision) => setLockLocked(id, locked, opts, decision))
+  }
+
+  function supersedeLocked(id, input, opts, decision) {
     const old = entries.find((x) => x.id === id)
     if (!old) return { ok: false, code: 'NOT_FOUND' }
     if (old.locked) return { ok: false, code: 'LOCKED', message: '锁定记忆不得被覆盖，请先解锁' }
@@ -505,9 +624,12 @@ export function openMemoryStore({
     return res.ok ? { ok: true, entry: e, previous: nextOld } : res
   }
 
-  function terminal(id, status, opts = {}) {
-    const decision = authorize(status, { id }, opts.gate)
-    if (!decision.ok) return decision
+  function supersede(id, input, opts = {}) {
+    return withWriteLock('supersede', { id, reason: opts.reason }, opts,
+      (decision) => supersedeLocked(id, input, opts, decision))
+  }
+
+  function terminalLocked(id, status, opts, decision) {
     const idx = entries.findIndex((x) => x.id === id)
     if (idx < 0) return { ok: false, code: 'NOT_FOUND' }
     if (entries[idx].locked) return { ok: false, code: 'LOCKED' }
@@ -530,10 +652,12 @@ export function openMemoryStore({
     return res.ok ? { ok: true, entry: next } : res
   }
 
+  function terminal(id, status, opts = {}) {
+    return withWriteLock(status, { id }, opts, (decision) => terminalLocked(id, status, opts, decision))
+  }
+
   /** Maintenance-only import. Locked records are preserved by id, logicalId and dedupe key. */
-  function importSnapshot(snapshot, opts = {}) {
-    const decision = authorize(opts.restore === true ? 'restore' : 'import', { snapshot }, opts.gate, opts)
-    if (!decision.ok) return decision
+  function importSnapshotLocked(snapshot, opts, decision) {
     if (!snapshot || !Array.isArray(snapshot.entries)) return { ok: false, code: 'INVALID' }
     const incoming = snapshot.entries.map((e) => { validateEntry(e); return { ...e } })
 
@@ -571,10 +695,13 @@ export function openMemoryStore({
     return res.ok ? { ok: true, imported, preserved } : res
   }
 
+  function importSnapshot(snapshot, opts = {}) {
+    return withWriteLock(opts.restore === true ? 'restore' : 'import', { snapshot }, opts,
+      (decision) => importSnapshotLocked(snapshot, opts, decision))
+  }
+
   /** Maintenance-only exact restore. Runs through the same lock/COW/epoch commit path. */
-  function replaceSnapshot(snapshot, opts = {}) {
-    const decision = authorize('restore', { snapshot }, opts.gate, opts)
-    if (!decision.ok) return decision
+  function replaceSnapshotLocked(snapshot, opts, decision) {
     // RECOVERY: validate the complete snapshot before commit so a bad backup cannot
     // partially replace a healthy store. Maintenance authority is checked above.
     if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.entries)) return { ok: false, code: 'INVALID' }
@@ -597,11 +724,17 @@ export function openMemoryStore({
     return res.ok ? { ok: true, restored: next.length } : res
   }
 
+  function replaceSnapshot(snapshot, opts = {}) {
+    return withWriteLock('restore', { snapshot }, opts,
+      (decision) => replaceSnapshotLocked(snapshot, opts, decision))
+  }
+
   // 原实现对全部条目做 O(n²) 配对，每对内部还要 tokenize 两条，
   // 1000 条实测 3.27s、10000 条直接 OOM/超时；而 /status、/list、service.status 都会走这里。
   // 改为先按 (layer|type|projectId) 分组（isConflict 本就要求这三项相同），再设配对硬上限。
   const CONFLICT_MAX_PAIRS = 20000
   function conflicts() {
+    refreshForRead()
     const out = []
     const groups = new Map()
     for (const e of entries) {
@@ -631,12 +764,13 @@ export function openMemoryStore({
   }
 
   function snapshot() {
+    refreshForRead()
     // 状态查询不做冲突扫描。
     // conflicts 需要两两 tokenize，即使分组+上限，1000 条实测仍要 1.4 s、10000 条 2.7 s，
     // 而 /status、/list、service.status 每次都会走到这里，属于纯浪费。
     // 冲突分析改由 checkMemory（/checkup）按需做，那里本来就有 MAX_PAIR_CHECKS 上限。
     return {
-      version: MEMORY_VERSION, file: target, epoch: lock.epoch,
+      version: MEMORY_VERSION, file: target, epoch: diskEpoch,
       entries: entries.length, audit: audit.length,
       counts: {
         active: entries.filter((e) => e.status === 'active').length,
@@ -655,15 +789,20 @@ export function openMemoryStore({
   function close() {
     if (closed) return { ok: true, duplicate: true }
     closed = true
-    if (registry.get(key) === token) registry.delete(key)
+    if (registryToken && registry.get(key) === registryToken) registry.delete(key)
+    if (!lock) return { ok: true }
     try { lock.release(); return { ok: true } } catch (e) {
       return { ok: false, code: e?.code ?? 'LOCK_RELEASE_FAILED', message: String(e?.message ?? e) }
     }
   }
 
-  try { load() } catch (e) {
-    registry.delete(key)
-    try { lock.release() } catch {}
+  try {
+    if (exclusive) assertNoTmp()
+    load()
+    if (exclusive) diskEpoch = lock.epoch
+  } catch (e) {
+    if (registryToken && registry.get(key) === registryToken) registry.delete(key)
+    try { lock?.release() } catch {}
     throw e
   }
 
@@ -685,12 +824,25 @@ export function openMemoryStore({
     archive: (id, opts) => terminal(id, 'archive', opts),
     invalidate: (id, opts) => terminal(id, 'invalidate', opts),
     importSnapshot, replaceSnapshot, conflicts,
-    list: (filter = {}) => searchWith(entries, { ...filter, q: filter.q ?? '' }, hasNarrowing(filter) ? null : corpusIndex()),
-    search: (query = {}) => searchWith(entries, query, hasNarrowing(query) ? null : corpusIndex()),
-    all: () => entries.slice(),
+    list: (filter = {}) => {
+      refreshForRead()
+      return searchWith(entries, { ...filter, q: filter.q ?? '' }, hasNarrowing(filter) ? null : corpusIndex())
+    },
+    search: (query = {}) => {
+      refreshForRead()
+      return searchWith(entries, query, hasNarrowing(query) ? null : corpusIndex())
+    },
+    all: () => { refreshForRead(); return entries.slice() },
     snapshot,
-    rebuildIndex: () => { indexCache = buildIndex(entries); return { tokens: indexCache.size, entries: entries.length } },
+    rebuildIndex: () => {
+      refreshForRead()
+      indexCache = buildIndex(entries)
+      return { tokens: indexCache.size, entries: entries.length }
+    },
     close,
-    writerInfo: () => ({ canonical: lock.canonical, token: lock.token, epoch: lock.epoch, gate: gate.actor }),
+    writerInfo: () => ({
+      canonical: target, token: (txLock ?? lock)?.token ?? null, epoch: diskEpoch,
+      gate: gate.actor, lockMode, activeLock: Boolean(txLock ?? lock),
+    }),
   }
 }

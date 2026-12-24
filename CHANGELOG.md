@@ -1,12 +1,52 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+从 `v0.4.3` 起的正式汇总发布，纳入项目备忘、本地只读 MCP、卡片精简、提案收件箱、短事务锁与独立按需审阅台。
+
+### 新增与改进
+
+- **短事务锁与跨进程并发一致（默认 `lockMode: 'short'`）**：
+  - `core/memory-store.mjs` 默认改用按次短事务锁（保留 `lockMode: 'exclusive'` 供维护态与旧单写者契约使用）。写路径先做纯内存策略判定，再获取短锁、重载最新磁盘状态并复验去重、冲突、复活与锁定门禁，随后原子落盘并立即释放锁；进程内写者注册表按事务级加锁/释放。
+  - 无锁读路径通过 `memory.json`（`mtimeMs + size`）与 `memory.json.epoch`（`size`）组合指纹感知外部变更并自动重载，且对 Windows 瞬时读占用（`EPERM/EBUSY/EACCES`）短退避重试，避免将并发原子写产生的瞬态 `.tmp` 误判为 `ORPHAN_TMP`。
+  - `core/file-lock.mjs` 将等待替换为 `Atomics.wait` 零 CPU 阻塞等待，并对新建 `.lock` 瞬态读取加有界退避。
+- **独立按需审阅工作台（`tools/hanlin-ui.mjs`、`tools/start-hanlin-ui.cmd`）**：
+  - 无需启动 DSH 即可打开本地审阅界面，并与运行中的 DSH 并发安全共享同一份 `memory.json`。
+  - 仅绑定 `127.0.0.1` 随机端口，采用一次性启动 Token 换取 `HttpOnly; SameSite=Strict` Cookie（用后即作废、地址栏自动清除），强制校验 `Host` 与全部 `POST` 路由的 `Origin`，并附带严格 CSP 与安全响应头。
+  - 通过 `/api/events` SSE 心跳（15 秒）、断连宽限（25 秒）与 30 秒无人连入兜底实现按需零驻留；若存在运行中的后台提炼子进程，自动延后退出直至合并与回执落盘完成。
+  - 前端直接复用原版 `client.js` 与 `core/http-routes.mjs`（21 条共享审阅/诊断/提炼路由），静态资产内置离线 React 18.2.0 / ReactDOM 18.2.0 production UMD（MIT，附完整许可与 `THIRD-PARTY-NOTICES.md`），后端保持零第三方 npm 运行时依赖。
+- **外部提案收件箱（`core/proposal-inbox.mjs`）**：
+  - 支持从隔离提案目录（`proposalQueueDir`）通过非阻塞队列短锁并发吸收外部 Agent 提交的待审提案，经 `modelGate` 仅落库为 `candidate / Pending / Unverified`，绝不自动批准或晋升；已收录与被拦截提案分别归档留痕。
+- **项目备忘、本地只读 MCP 与卡片精简（原 0.4.4 候选合入）**：
+  - 支持导入带来源 ID 与版本号的项目备忘，原文按 SHA-256 留存并可按准确版本回读；新增 `mcp/stdio.mjs` 只读 MCP（`hanlin_current`、`hanlin_evidence`）。
+  - 任务收尾提示与提交回执按工具真实结果渲染；列表长正文默认两行折叠，结构化 JSON 记忆卡片优先展示 `summary`，并新增项目简报与敏感内容提取过滤。
+- **可选外接扫描桥接（`core/extract-sync.mjs`）**：
+  - 提供可选的两段式外部扫描服务桥接（先免费预估，人工确认后后台执行并仅入待审核队列；预估可取消）。外部扫描服务未配置或不可用时自动优雅降级，不影响核心记忆管理与审阅功能。
+
+### 安全与边界
+
+- **`AMC-HOST-P0-01`（OPEN）**：AMC 默认关闭；撤权仅停止新增注入，宿主仍可能在后续请求中重发历史内容与压缩摘要中的旧记忆；本地撤权无法收回已发送给模型服务商的数据。
+- 撤权管理入口仍为 API-only，未在客户端新增撤权按钮。
+
+### 兼容
+
+- Bridge Contract v1 保持兼容；`memory.json`（version 1）与 `experience.json` 结构不变，旧版本数据可直接读写。
+
+## 0.4.4（未发布候选）
+
+本节收集 PR #6、#8、#9 的改动。`package.json` 与 `index.mjs` 的版本元数据为 0.4.4；正式发布版与 npm `latest` 仍是 0.4.3。本候选没有 Release，未上 npm，也未升级生产。
 
 ### Added
 
-- Source-versioned project memo import stores each Markdown original by SHA-256, creates a review candidate, and lets the user replace the current version through the existing DSH `supersede` route.
-- Added the shared read-only source core and a local stdio MCP server exposing only `hanlin_current` and `hanlin_evidence`; each request reads the configured project from the committed Hanlin store.
-- Added synthetic Core and MCP regressions for exact historical reads, project binding, invalid arguments, and source-hash tampering.
+- Source-versioned project memo import stores each Markdown original by SHA-256, creates a review candidate, and lets the user replace the current version through the existing DSH `supersede` route. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+- Added the shared read-only source core and a local stdio MCP server exposing only `hanlin_current` and `hanlin_evidence`; each request reads the configured project from the committed Hanlin store. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+- Added synthetic Core and MCP regressions for exact historical reads, project binding, invalid arguments, and source-hash tampering. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+- 模型在任务明确收尾且工具可用时，可以提交一条记忆候选供人工审核，每次收尾最多一条。提交回执只按工具实际结果渲染：待审候选显示「已提交待审（ID）」，重复显示「已有这条（ID）」，拒绝或异常显示「不能宣称已存」及错误码；敏感文本返回 `SENSITIVE_CONTENT`。回执不把候选写成 Active，也不代替人工确认。[PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)
+- 列表卡片把长正文在 DOM 内折叠为两行，只有实际被截断时才出现「展开全文」；展开后可读原文。详情区同时显示正文与来源/版本/审核字段。来源标记、版本、审核入口保留。[PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)
+
+### Changed
+
+- 版本元数据统一到 0.4.4；README 中英文与 CHANGELOG 明确 0.4.4 是未发布候选，生产 0.4.3 与主线功能分开。旧版本记录与发布说明保持原样。
 
 ## 0.4.3
 

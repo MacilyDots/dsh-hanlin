@@ -123,6 +123,16 @@ try {
   const body = await res.json()
   assert.equal(body.ok, true)
 
+  // 10b. 分类建议：跨任务强约束仍建议 M4，单次工单执行令不自动建议 M4。
+  assert.equal(suggestClassification({ content: '禁止在发布前跳过审计。' }).layer, 'M4')
+  assert.notEqual(suggestClassification({
+    title: 'SEC-1B-S4-R2 执行令要求',
+    content: JSON.stringify({ category: 'constraint', summary: 'SEC-1B-S4-R2 执行令要求：必须先核验源码哈希，禁止修改 state.mjs。' }),
+  }).layer, 'M4', '单次工单执行令不得建议升为 M4 律令')
+  assert.notEqual(suggestClassification({
+    content: '02E 独审停顿门禁：阶段一完成后禁止进入阶段二。',
+  }).layer, 'M4', '单次阶段门禁不得建议升为 M4 律令')
+
   // 11. 卸载后 fail-closed，不再服务请求。
   ctx._dispose()
   assert.equal(service.status().code, 'CLOSED')

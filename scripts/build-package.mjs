@@ -24,7 +24,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const outFlag = process.argv.indexOf('--out');
 const OUT = path.resolve(ROOT, outFlag !== -1 ? process.argv[outFlag + 1] : 'dist');
 
-const TEXT_EXT = new Set(['.mjs', '.js', '.cjs', '.json', '.md', '.yml', '.yaml', '.svg', '.txt']);
+const TEXT_EXT = new Set(['.mjs', '.js', '.cjs', '.json', '.md', '.yml', '.yaml', '.svg', '.txt', '.html', '.cmd', '.ps1']);
 const FIXED_MTIME = 499162500; // 1985-10-26T08:15:00Z, the npm tarball epoch
 const MODE = 0o644;
 const GZIP_LEVEL = 9;

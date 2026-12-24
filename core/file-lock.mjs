@@ -6,7 +6,11 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import os from 'node:os'
 
-const sleep = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} }
+// Block without burning a CPU core. Atomics.wait is available on Node main threads
+// and makes short lock contention cheap beside synchronous file I/O.
+const sleeper = new Int32Array(new SharedArrayBuffer(4))
+export const sleepSync = (ms) => Atomics.wait(sleeper, 0, 0, Math.max(0, ms))
+const sleep = sleepSync
 
 export function canonicalDir(dir, fsImpl = fs) {
   const abs = path.resolve(dir)
@@ -33,10 +37,27 @@ function pidAlive(pid) {
 }
 
 function readJson(file, fsImpl) {
-  try { return JSON.parse(fsImpl.readFileSync(file, 'utf8')) } catch (e) {
-    if (e?.code === 'ENOENT') return null
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    let text
+    try {
+      text = fsImpl.readFileSync(file, 'utf8')
+    } catch (e) {
+      if (e?.code === 'ENOENT') return null
+      if (['EPERM', 'EBUSY', 'EACCES'].includes(e?.code) && attempt < 11) { sleepSync(5); continue }
+      throw Object.assign(new Error('写入锁状态不可读，拒绝接管'), { code: 'LOCK_UNKNOWN' })
+    }
+    try {
+      // open('wx') publishes the directory entry just before the owner finishes
+      // writing its JSON. A short, bounded retry avoids misclassifying that live
+      // writer as corruption while keeping genuinely bad lock state fail-closed.
+      if (text.trim()) return JSON.parse(text)
+      if (attempt < 11) { sleepSync(5); continue }
+    } catch {
+      if (attempt < 11) { sleepSync(5); continue }
+    }
     throw Object.assign(new Error('写入锁状态不可读，拒绝接管'), { code: 'LOCK_UNKNOWN' })
   }
+  return null
 }
 
 function writeLock(lockPath, rec, fsImpl) {
@@ -48,7 +69,7 @@ function writeLock(lockPath, rec, fsImpl) {
   } finally { fsImpl.closeSync(fd) }
 }
 
-function readEpoch(epochPath, fsImpl) {
+export function readEpochFile(epochPath, fsImpl) {
   try {
     const text = fsImpl.readFileSync(epochPath, 'utf8')
     let max = 0
@@ -71,7 +92,7 @@ function readEpoch(epochPath, fsImpl) {
 
 function nextEpoch(canonical, fsImpl) {
   const epochPath = `${canonical}.epoch`
-  const current = readEpoch(epochPath, fsImpl)
+  const current = readEpochFile(epochPath, fsImpl)
   const next = Math.max(current + 1, Date.now())
   // Append-only log: a partial tail is ignored by readEpoch; no rename-replace.
   const fd = fsImpl.openSync(epochPath, 'a', 0o600)
@@ -82,7 +103,7 @@ function nextEpoch(canonical, fsImpl) {
   return next
 }
 
-export function acquireWriterLock({ file, fsImpl = fs, attempts = 8, intervalMs = 25 } = {}) {
+export function acquireWriterLock({ file, fsImpl = fs, attempts = 20, intervalMs = 25 } = {}) {
   const canonical = canonicalPath(file, fsImpl)
   const lockPath = `${canonical}.lock`
   const claimDir = `${lockPath}.claim`

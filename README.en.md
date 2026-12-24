@@ -12,8 +12,8 @@ Hanlin is a local memory plugin for **DeepSeek Harness (DSH)**. A handoff carrie
 
 ## Current status
 
-- **v0.4.3 is released.** [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) provides `dsh-hanlin-0.4.3.tgz`, and npm registry also publishes `0.4.3` (`latest=0.4.3`). This update contains only the AMC system-expired record fix.
-- **Unreleased on main.** Versioned project memos and project-bound read-only MCP landed in PR #6 and are absent from v0.4.3. [Versioned project memos and local read-only MCP](#versioned-project-memos-and-local-read-only-mcp)
+- **Latest release is v0.5.0.** Builds on `v0.4.3` with **short-transaction file locking**, an **on-demand standalone review console**, an **isolated external proposal inbox**, versioned project memos with local read-only MCP ([PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)), active-memory submit receipts ([PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)), denser cards ([PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)), and an optional external scan-service bridge. See [What's new in v0.5.0](#whats-new-in-v050) and [CHANGELOG.md](CHANGELOG.md#050).
+- **Dependency boundary.** The backend core remains pure Node.js ESM with **zero third-party npm runtime dependencies**. The standalone review console bundles offline vendored React 18.2.0 / ReactDOM 18.2.0 production UMD files (MIT; see `assets/standalone/THIRD-PARTY-NOTICES.md`) so it works with zero build step and zero CDN access.
 - **Long-term design.** Memories stay local in M0–M4 layers with business validity and system time. Retrieval is on demand, with no background billable model calls. AMC and VPE are opt-in, and authoritative changes stay human-reviewed.
 
 ---
@@ -27,9 +27,20 @@ Long-running AI-assisted development and research hits four recurring problems w
 3. **Silent background model calls.** Idle review, per-turn extraction, or background compaction quietly generate ongoing model cost.
 4. **Heavy infrastructure.** A personal workflow does not need a separate vector database, an embedding service, or a complicated cloud sync backend.
 
-**Hanlin (`dsh-hanlin`)** is a pure-ESM core with zero third-party dependencies: retrieval on demand, zero background model calls. It also ships an optional **automatic memory cycle (AMC)** and **procedural experience learning (VPE)**, both switched on only by the user.
+**Hanlin (`dsh-hanlin`)** ships a pure-ESM backend core with zero third-party runtime dependencies: retrieval on demand, zero background model calls. It also provides an optional **automatic memory cycle (AMC)**, **procedural experience learning (VPE)**, and an **on-demand standalone review console**, all controlled explicitly by the user.
 
 ---
+
+## What's new in v0.5.0
+
+- **Short-transaction locking & concurrent reads/writes**: `memory-store.mjs` now defaults to per-write short locking (`lockMode: 'short'`) with composite fingerprint reloading (`memory.json` mtime/size + `.epoch` size), allowing DSH and the standalone review console to share one `memory.json` safely without holding a persistent writer lock. `lockMode: 'exclusive'` remains available for maintenance and legacy single-writer workflows.
+- **On-demand standalone review console (review memories without running DSH)**:
+  - Launch with `node --no-warnings=ExperimentalWarning tools/hanlin-ui.mjs --data-dir "<absolute-path>"` (or `tools/start-hanlin-ui.cmd` on Windows).
+  - Binds loopback `127.0.0.1` on an ephemeral port, exchanges a single-use startup token for an `HttpOnly; SameSite=Strict` cookie, enforces strict `Host`/`Origin` and CSP checks, and exits cleanly ~25s after the window closes via SSE heartbeat/grace (zero resident daemon processes).
+- **External proposal inbox**: optional isolated proposal queue (`proposalQueueDir`) ingests external-agent proposals through a non-blocking short lock into `candidate / Pending` entries only — never auto-approved or auto-promoted.
+- **Versioned memos, read-only MCP & denser cards**: officially ships [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6) (versioned memos and `hanlin_current`/`hanlin_evidence` read-only MCP), [PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8) (active-memory prompt and faithful submit receipts), [PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9) (two-line card clamping), plus structured JSON summary previews.
+- **Optional external scan-service bridge**: two-step free preview followed by explicit user confirmation for background candidate extraction. This depends on an optional, separately maintained local scan service; when unconfigured, it degrades gracefully without affecting any core memory or standalone review features.
+- **Security boundary**: `AMC-HOST-P0-01` remains OPEN (AMC is off by default; revocation only stops new injections and cannot retract history already sent to model providers).
 
 ## What's new in v0.4.3
 
@@ -165,6 +176,8 @@ Hanlin keeps **layer (purpose)** and **kind (nature)** strictly separate to avoi
 
 v0.4.3 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. Run `npm install dsh-hanlin` from the target profile directory to install `0.4.3`. You can also download `dsh-hanlin-0.4.3.tgz` from [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) and run `npm install ./dsh-hanlin-0.4.3.tgz`.
 
+The v0.4.4 candidate is verified only inside the isolated workspace. Do not use it to replace a production v0.4.3 install.
+
 After installing, add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
 
 ### Default state on a fresh install (conservative policy)
@@ -272,7 +285,7 @@ node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance -
 
 ## Versioned project memos and local read-only MCP
 
-These features are available from the source on `main` and are absent from the v0.4.3 package. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+These features landed on `main` and are included in the local v0.4.4 candidate. They were absent from the v0.4.3 release. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
 
 The “Import memo” action accepts Markdown with a source ID and version. Importing a new version creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
 

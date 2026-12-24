@@ -538,8 +538,34 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const SYNC_PREVIEW_KEY = 'hanlin.dsh.last-free-preview.v1'
+    function syncPreviewStorage() {
+      try { return globalThis.localStorage ?? globalThis.window?.localStorage ?? null } catch { return null }
+    }
+    function readCachedSyncPreview() {
+      try {
+        const value = JSON.parse(syncPreviewStorage()?.getItem(SYNC_PREVIEW_KEY) ?? 'null')
+        return value && typeof value === 'object' && typeof value.planId === 'string' ? value : null
+      } catch { return null }
+    }
+    function saveSyncPreview(preview) {
+      try { syncPreviewStorage()?.setItem(SYNC_PREVIEW_KEY, JSON.stringify(preview)) } catch {}
+    }
+
+    // 卡片只展示可读摘要；详情区域继续使用未经改动的原始 content。
+    function cardText(content) {
+      if (typeof content !== 'string') return content
+      try {
+        const value = JSON.parse(content)
+        if (value && typeof value === 'object' && !Array.isArray(value)
+          && typeof value.summary === 'string' && value.summary.trim()) return value.summary.trim()
+      } catch {}
+      return content
+    }
+
     // 折叠预览：DOM 里始终是完整正文，只用 CSS 限两行；只有实际被截断时才出现展开动作。
     function PreviewText({ content, expanded, onToggle }) {
+      const display = cardText(content)
       const boxRef = React.useRef(null)
       const [clipped, setClipped] = React.useState(false)
       React.useLayoutEffect(() => {
@@ -553,9 +579,9 @@ window.__ModuleLoader__.load({
         const observer = new ResizeObserver(measure)
         observer.observe(el)
         return () => observer.disconnect()
-      }, [content, expanded])
+      }, [display, expanded])
       return h('div', { className: 'hl-card-body' },
-        h('div', { ref: boxRef, className: expanded ? undefined : 'hl-preview' }, content),
+        h('div', { ref: boxRef, className: expanded ? undefined : 'hl-preview' }, display),
         clipped ? h('button', {
           type: 'button',
           className: 'hl-btn sm',
@@ -567,9 +593,12 @@ window.__ModuleLoader__.load({
 
     function defaultDraftFor(r) {
       const sug = r.suggested || {}
-      const layer = sug.layer || r.layer || 'M2'
-      const kind = sug.kind || r.kind || r.type || 'Fact'
-      const scope = layer === 'M4' && (r.scope === 'global' || sug.layer === 'M4') ? (r.scope || 'project') : 'project'
+      const baseLayer = r.layer || 'M2'
+      // 审核下拉框默认尊重候选原有层级；绝不因启发式关键词自动把普通候选默认升成最高级 M4 律令。
+      const layer = r.layer ? baseLayer : (sug.layer && sug.layer !== 'M4' ? sug.layer : baseLayer)
+      const baseKind = r.kind || r.type || 'Fact'
+      const kind = layer === 'M4' ? 'Rule' : (r.layer ? baseKind : (sug.kind || baseKind))
+      const scope = layer === 'M4' && r.scope === 'global' ? 'global' : 'project'
       return { layer, kind, scope }
     }
 
@@ -621,6 +650,28 @@ window.__ModuleLoader__.load({
       const [diag, setDiag] = React.useState(null)
       const [diagBusy, setDiagBusy] = React.useState(false)
       const [paused, setPaused] = React.useState(false)
+      // 0.4.5：两段式扫描 Agent 对话。预览与确认严格分离，确认按钮是唯一 run 入口。
+      const [syncOpen, setSyncOpen] = React.useState(false)
+      const [syncPreviewBusy, setSyncPreviewBusy] = React.useState(false)
+      const [syncSubmitting, setSyncSubmitting] = React.useState(false)
+      const syncAbortRef = React.useRef(null)
+      const syncPreviewSeq = React.useRef(0)
+      React.useEffect(() => () => {
+        syncPreviewSeq.current += 1
+        syncAbortRef.current?.abort()
+        syncAbortRef.current = null
+      }, [])
+      const [syncNotice, setSyncNotice] = React.useState('')
+      const [syncPreview, setSyncPreview] = React.useState(null)
+      // 后台提炼任务状态：running 时轮询 /extract-sync/status；结束后停轮询并提示完成。
+      const [syncJob, setSyncJob] = React.useState(null)
+      const [syncDone, setSyncDone] = React.useState(null)
+      const [syncTick, setSyncTick] = React.useState(0)
+      const syncPrevStatusRef = React.useRef(null)
+      const syncJobActive = syncJob?.status === 'running'
+      const syncBusy = syncPreviewBusy || syncSubmitting || syncJobActive
+      const [syncSelection, setSyncSelection] = React.useState({ dsh: true, antigravity: true, codex: true, chatgpt: true })
+      const [syncLimits, setSyncLimits] = React.useState({ maxUsd: '', maxWindows: '' })
 
       const load = React.useCallback(async (opts = {}) => {
         const nextStatus = opts.status ?? statusFilter
@@ -690,6 +741,80 @@ window.__ModuleLoader__.load({
         setRestoreReason('')
         load()
       }, [statusFilter, layerFilter])
+
+      const syncCompletionNotice = (job) => {
+        const run = job?.run
+        return {
+          jobId: job?.jobId ?? null,
+          status: job?.status ?? 'idle',
+          inserted: run?.summary?.pending_inserted ?? 0,
+          blocked: run?.summary?.gate_blocked ?? 0,
+          costUsd: run?.actual_cost_usd,
+          error: job?.error?.message ?? '',
+        }
+      }
+      const applySyncJob = (rawJob) => {
+        const raw = rawJob && typeof rawJob === 'object' && typeof rawJob.status === 'string' ? rawJob : null
+        const next = raw && raw.status !== 'idle' ? raw : null
+        const nextStatus = next?.status ?? 'idle'
+        const prevStatus = syncPrevStatusRef.current
+        syncPrevStatusRef.current = nextStatus
+        setSyncJob(next)
+        if (next && (nextStatus === 'completed' || nextStatus === 'partial')) {
+          setSyncDone(syncCompletionNotice(next))
+          if (prevStatus === 'running') {
+            // 运行 → 完成：只自动刷新待审核列表，不自动确认/晋升任何候选。
+            setStatusFilter('candidate')
+            setPendingPurge(null)
+            setError('')
+            Promise.resolve(load({ status: 'candidate', q: '' })).catch(() => {})
+          }
+        } else if (next && nextStatus === 'failed' && prevStatus === 'running') {
+          setSyncDone({ ...syncCompletionNotice(next), status: 'failed' })
+        }
+      }
+      const refreshSyncStatus = async () => {
+        try {
+          const res = await api('/extract-sync/status')
+          applySyncJob(res?.job ?? null)
+        } catch {}
+      }
+      React.useEffect(() => {
+        // 首次加载恢复后台任务：只读查询一次，不自动发起提炼。
+        let alive = true
+        ;(async () => {
+          try {
+            const res = await api('/extract-sync/status')
+            if (!alive) return
+            const job = res?.job && typeof res.job === 'object' && typeof res.job.status === 'string' ? res.job : null
+            if (!job || job.status === 'idle') {
+              syncPrevStatusRef.current = 'idle'
+              setSyncJob(null)
+              return
+            }
+            syncPrevStatusRef.current = job.status
+            setSyncJob(job)
+            if (job.status === 'completed' || job.status === 'partial') setSyncDone(syncCompletionNotice(job))
+          } catch {}
+        })()
+        return () => { alive = false }
+      }, [])
+      React.useEffect(() => {
+        if (!syncJobActive) return undefined
+        let alive = true
+        const timer = setInterval(async () => {
+          try {
+            const res = await api('/extract-sync/status')
+            if (alive) applySyncJob(res?.job ?? null)
+          } catch {}
+        }, 2000)
+        return () => { alive = false; clearInterval(timer) }
+      }, [syncJobActive, syncJob?.jobId])
+      React.useEffect(() => {
+        if (!syncJobActive) return undefined
+        const timer = setInterval(() => setSyncTick(Date.now()), 1000)
+        return () => clearInterval(timer)
+      }, [syncJobActive])
 
       const loadDiag = React.useCallback(async () => {
         setDiagBusy(true)
@@ -970,6 +1095,220 @@ window.__ModuleLoader__.load({
       const totalCount = (counts.active || 0) + (counts.candidate || 0) + (counts.superseded || 0) + (counts.archived || 0) + (counts.invalid || 0)
       const createSuggestion = createContent.trim() ? suggestLocally(createTitle, createContent) : null
 
+      const syncProviders = (selection) => {
+        const picked = []
+        if (selection.dsh) picked.push('dsh')
+        if (selection.antigravity) picked.push('antigravity')
+        if (selection.codex) picked.push('codex')
+        if (selection.chatgpt) picked.push('chatgpt_official', 'chatgpt_incremental')
+        return picked
+      }
+      const positiveLimit = (value) => {
+        if (value === '' || value === null || value === undefined) return undefined
+        const n = Number(value)
+        return Number.isFinite(n) && n > 0 ? n : undefined
+      }
+      const limitProblem = (limits) => {
+        const usd = limits.maxUsd
+        if (usd !== '' && usd !== null && usd !== undefined && (!Number.isFinite(Number(usd)) || Number(usd) <= 0)) {
+          return '费用上限必须为正数；留空才表示本批不设费用上限。'
+        }
+        const windows = limits.maxWindows
+        if (windows !== '' && windows !== null && windows !== undefined
+          && (!Number.isSafeInteger(Number(windows)) || Number(windows) <= 0)) {
+          return '窗口上限必须为正整数；留空才表示本批不设窗口上限。'
+        }
+        return ''
+      }
+      const previewScan = async (selection = syncSelection, limits = syncLimits) => {
+        if (syncBusy || syncAbortRef.current) return
+        const problem = limitProblem(limits)
+        if (problem) { setSyncNotice(problem); return }
+        const controller = new AbortController()
+        const sequence = ++syncPreviewSeq.current
+        syncAbortRef.current = controller
+        setSyncPreviewBusy(true)
+        setSyncDone(null)
+        setSyncNotice('正在增量扫描授权会话并计算费用预估（$0，不发模型请求）…')
+        try {
+          const body = { providers: syncProviders(selection) }
+          const maxUsd = positiveLimit(limits.maxUsd)
+          const maxWindows = positiveLimit(limits.maxWindows)
+          if (maxUsd !== undefined) body.maxUsd = maxUsd
+          if (maxWindows !== undefined) body.maxWindows = maxWindows
+          const p = await api('/extract-sync/preview', { method: 'POST', body: JSON.stringify(body), signal: controller.signal })
+          if (controller.signal.aborted || sequence !== syncPreviewSeq.current) return
+          setSyncPreview(p)
+          saveSyncPreview(p)
+          setSyncNotice(`免费预估已冻结：${p.planId}。确认前不会发起任何模型调用。`)
+        } catch (e) {
+          if (controller.signal.aborted || sequence !== syncPreviewSeq.current || e?.name === 'AbortError') return
+          setSyncNotice(String(e?.message ?? e))
+        } finally {
+          if (sequence === syncPreviewSeq.current) {
+            syncAbortRef.current = null
+            setSyncPreviewBusy(false)
+          }
+        }
+      }
+      const cancelPreviewAndClose = () => {
+        if (syncAbortRef.current) {
+          syncPreviewSeq.current += 1
+          const controller = syncAbortRef.current
+          syncAbortRef.current = null
+          controller.abort()
+          setSyncPreviewBusy(false)
+          setSyncNotice(syncPreview?.planId ? '已取消本次预估；保留最近一次免费结果。' : '已取消本次预估。')
+        }
+        // 后台提炼运行中只收起弹窗，不取消任务；预览中的请求才真正中止。
+        setSyncOpen(false)
+      }
+      const openExtractSync = () => {
+        setSyncOpen(true)
+        if (syncJobActive) {
+          setSyncNotice('后台提炼运行中；重新预估与确认提炼已禁用，进度会自动更新。')
+          return
+        }
+        const recent = syncPreview?.planId ? syncPreview : readCachedSyncPreview()
+        if (recent) {
+          setSyncPreview(recent)
+          setSyncNotice(`显示最近一次免费预估：${recent.planId}。可重新扫描预估。`)
+        } else {
+          setSyncNotice('选择来源与可选上限，再点击「开始免费预估」。')
+        }
+      }
+      const confirmExtract = async () => {
+        if (syncBusy || syncAbortRef.current || !syncPreview?.planId) return
+        const problem = limitProblem(syncLimits)
+        if (problem) { setSyncNotice(problem); return }
+        setSyncSubmitting(true)
+        setSyncDone(null)
+        setSyncNotice('正在提交后台提炼；可在运行中收起弹窗继续操作，进度会自动更新。')
+        try {
+          const body = { planId: syncPreview.planId, confirm: true }
+          const maxUsd = positiveLimit(syncLimits.maxUsd)
+          const maxWindows = positiveLimit(syncLimits.maxWindows)
+          if (maxUsd !== undefined) body.maxUsd = maxUsd
+          if (maxWindows !== undefined) body.maxWindows = maxWindows
+          const response = await api('/extract-sync/run', { method: 'POST', body: JSON.stringify(body) })
+          const job = response?.job && typeof response.job === 'object' ? response.job : null
+          if (job) {
+            const normalized = job.status === 'idle' ? null : job
+            const status = normalized?.status ?? 'idle'
+            syncPrevStatusRef.current = status
+            setSyncJob(normalized)
+            if (status === 'running') {
+              setSyncNotice('后台提炼已启动；可点击「后台运行」或遮罩收起弹窗，进度会自动更新。')
+              return
+            }
+            if (status === 'completed' || status === 'partial') {
+              setSyncDone(syncCompletionNotice(normalized))
+              setSyncNotice(status === 'completed' ? '提炼执行完成，待审核列表已刷新。' : '本批已按上限停止，待审核列表已刷新；可调整上限后再确认下一批。')
+              setStatusFilter('candidate')
+              setPendingPurge(null)
+              setError('')
+              await load({ status: 'candidate', q: '' })
+              return
+            }
+            setSyncDone({ ...syncCompletionNotice(normalized ?? {}), status: 'failed' })
+            setSyncNotice(normalized?.error?.message ?? '提炼执行失败；失败窗口不推进水位线。')
+            return
+          }
+          if (response?.run) {
+            // 向后兼容旧后端同步返回 { ok:true, run }。
+            const run = response.run
+            const status = run.status === 'completed' || run.status === 'partial' ? run.status : 'failed'
+            const legacyJob = { jobId: 'legacy-sync-run', planId: body.planId, status, startedAt: Date.now(), finishedAt: Date.now(), run }
+            syncPrevStatusRef.current = status
+            setSyncJob(legacyJob)
+            const notice = syncCompletionNotice(legacyJob)
+            if (status === 'failed') {
+              setSyncDone({ ...notice, status: 'failed' })
+              setSyncNotice('提炼执行失败；失败窗口不推进水位线。')
+            } else {
+              setSyncDone(notice)
+              setSyncNotice(status === 'completed' ? '提炼执行完成，待审核列表已刷新。' : '本批已按上限停止，可调整上限后再确认下一批。')
+              setStatusFilter('candidate')
+              setPendingPurge(null)
+              setError('')
+              await load({ status: 'candidate', q: '' })
+            }
+            return
+          }
+          setSyncNotice('提炼任务未返回状态，请刷新后重试。')
+        } catch (e) {
+          setSyncNotice(String(e?.message ?? e))
+          // 并发冲突（409）时拉回当前运行中任务，恢复状态条与轮询。
+          if (e?.code === 'EXTRACT_SYNC_BUSY') await refreshSyncStatus()
+        } finally {
+          setSyncSubmitting(false)
+        }
+      }
+      const syncTier = (tier) => syncPreview?.routing?.tiers?.[tier] ?? { windows: 0, model_id: '未提供', total_tokens: 0, estimated_usd: 0 }
+      const fmtMoney = (v) => `$${Number(v ?? 0).toFixed(6)}`
+      const syncNowMs = syncTick || Date.now()
+      const syncElapsedSec = syncJob?.startedAt
+        ? Math.max(0, Math.floor((((syncJob.finishedAt ?? syncNowMs) - syncJob.startedAt) / 1000)))
+        : 0
+      const syncTotalWindows = syncJob?.totalWindows || syncPreview?.windowization?.net_windows || 0
+      const syncStatusBar = syncJobActive
+        ? h('div', { className: 'hl-note', role: 'status', 'data-sync-bar': 'running', style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+          h('button', {
+            type: 'button', className: 'hl-btn', 'data-sync-open': '1', onClick: openExtractSync,
+          }, syncTotalWindows > 0
+            ? `后台提炼中：${syncJob.completedWindows ?? 0}/${syncTotalWindows} 窗 · 已耗时 ${syncElapsedSec}s · 查看详情`
+            : `后台提炼中：运行中 · 已耗时 ${syncElapsedSec}s · 查看详情`))
+        : syncDone
+          ? h('div', { className: 'hl-note', role: 'status', 'data-sync-bar': syncDone.status, style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } },
+            h('span', { 'data-sync-complete': '1' }, syncDone.status === 'failed'
+              ? `后台提炼失败：${syncDone.error || '请查看详情'}`
+              : `后台提炼${syncDone.status === 'partial' ? '部分完成' : '完成'}：新增待审 ${syncDone.inserted} · 门禁拦截 ${syncDone.blocked} · 实际费用 ${syncDone.costUsd === null || syncDone.costUsd === undefined ? '未知' : fmtMoney(syncDone.costUsd)}`),
+            h('button', { type: 'button', className: 'hl-btn', 'data-sync-dismiss': '1', onClick: () => setSyncDone(null) }, '关闭提示'))
+          : null
+      const syncJobNote = syncJob ? h('div', { className: 'hl-note', role: 'status', 'data-sync-job': syncJob.status },
+        syncJob.status === 'running'
+          ? (syncTotalWindows > 0
+            ? `后台提炼中：已完成 ${syncJob.completedWindows ?? 0}/${syncTotalWindows} 个冻结窗口 · 已耗时 ${syncElapsedSec}s。可收起弹窗，后台继续执行。`
+            : `后台提炼中：运行中（旧版服务无逐窗进度事件） · 已耗时 ${syncElapsedSec}s。可收起弹窗，后台继续执行。`)
+          : syncJob.status === 'failed'
+            ? `执行失败：${syncJob.error?.message ?? '扫描服务不可用'}${syncJob.run?.summary ? `；新增待审 ${syncJob.run.summary.pending_inserted ?? 0}；门禁拦截 ${syncJob.run.summary.gate_blocked ?? 0}；实际费用 ${syncJob.run.actual_cost_usd === null || syncJob.run.actual_cost_usd === undefined ? '未知' : fmtMoney(syncJob.run.actual_cost_usd)}` : ''}`
+            : `执行结果：${syncJob.status}；新增待审 ${syncJob.run?.summary?.pending_inserted ?? 0}；门禁拦截 ${syncJob.run?.summary?.gate_blocked ?? 0}；重复跳过 ${(syncJob.run?.summary?.duplicate_skipped ?? 0) + (syncJob.run?.summary?.duplicate_at_write ?? 0)}；已处理 ${syncJob.run?.summary?.processed ?? 0}；实际费用 ${syncJob.run?.actual_cost_usd === null || syncJob.run?.actual_cost_usd === undefined ? '未知' : fmtMoney(syncJob.run.actual_cost_usd)}。`) : null
+      const syncPopup = syncOpen ? h('div', {
+        role: 'dialog', 'aria-modal': 'true', 'aria-label': '扫描 Agent 对话',
+        style: { position: 'fixed', inset: '0', zIndex: 10000, background: 'rgba(20,18,15,.38)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '6vh 16px' },
+        onMouseDown: (ev) => { if (ev.target === ev.currentTarget) cancelPreviewAndClose() },
+      }, h('div', { className: 'hl-drawer', style: { maxWidth: '780px', width: '100%', maxHeight: '84vh', overflow: 'auto', background: 'var(--hl-surface)', border: '1px solid var(--hl-border)', borderRadius: '12px', padding: '18px', boxShadow: '0 18px 60px rgba(0,0,0,.24)' } },
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' } },
+          h('h3', { style: { margin: 0 } }, '扫描 Agent 对话'),
+          h('button', {
+            type: 'button', className: 'hl-btn',
+            'data-sync-cancel': syncPreviewBusy ? '1' : undefined,
+            'data-sync-background': (syncJobActive || syncSubmitting) && !syncPreviewBusy ? '1' : undefined,
+            onClick: cancelPreviewAndClose,
+          }, syncPreviewBusy ? '取消并关闭' : (syncJobActive || syncSubmitting) ? '后台运行' : '关闭')),
+        h('p', { className: 'hl-meta' }, '两段式：先免费预估，再显式确认。所有产物只能进入「待审核」；不会自动晋升。Dot 与未授权工作区不参与提炼。'),
+        h('div', { className: 'hl-form-row', 'data-sync-sources': '1' },
+          ...[['dsh', 'DSH · 已授权工作区'], ['antigravity', 'Antigravity · 已授权工作区'], ['codex', 'Codex · 已授权工作区'], ['chatgpt', 'ChatGPT · 已授权白名单']].map(([key, label]) => h('label', { key }, h('input', {
+            type: 'checkbox', name: 'sync-provider-' + key, checked: syncSelection[key], disabled: syncBusy,
+            onChange: (e) => setSyncSelection({ ...syncSelection, [key]: e.target.checked }),
+          }), ' ' + label))),
+        h('div', { className: 'hl-form-row' },
+          h('label', null, '本批费用上限（美元，可留空）', h('input', { className: 'hl-input', name: 'sync-max-usd', type: 'number', min: '0.000001', step: '0.01', value: syncLimits.maxUsd, disabled: syncBusy, onChange: (e) => setSyncLimits({ ...syncLimits, maxUsd: e.target.value }) })),
+          h('label', null, '本批窗口上限（可留空）', h('input', { className: 'hl-input', name: 'sync-max-windows', type: 'number', min: '1', step: '1', value: syncLimits.maxWindows, disabled: syncBusy, onChange: (e) => setSyncLimits({ ...syncLimits, maxWindows: e.target.value }) })),
+          h('button', { type: 'button', className: 'hl-btn', 'data-sync-free-preview': '1', disabled: syncBusy || !Object.values(syncSelection).some(Boolean), onClick: () => previewScan() }, syncPreviewBusy ? '预估中…' : syncPreview?.planId ? '重新扫描预估' : '开始免费预估')),
+        syncNotice ? h('div', { className: 'hl-note', role: 'status', 'data-sync-status': '1' }, syncNotice) : null,
+        syncPreview ? h('div', { 'data-sync-preview': syncPreview.planId },
+          h('p', null, `发现授权会话 ${syncPreview.discovered} 个：DSH ${syncPreview.sources?.dsh ?? 0}，Antigravity ${syncPreview.sources?.antigravity ?? 0}，Codex ${syncPreview.sources?.codex ?? 0}，ChatGPT ${(syncPreview.sources?.chatgpt_official ?? 0) + (syncPreview.sources?.chatgpt_incremental ?? 0)}。`),
+          h('p', { className: 'hl-meta' }, `已排除项：${JSON.stringify(syncPreview.excluded ?? {})}；Dot：${syncPreview.dotExcluded ? '明确排除提炼（原归档回读保留）' : '未知'}。私人 ChatGPT 未进入白名单，不枚举正文。`),
+          h('p', null, `切分窗口 ${syncPreview.windowization?.total_windows ?? 0}，已有记忆预去重跳过 ${syncPreview.windowization?.dedupe_skipped_windows ?? 0}，净待提炼 ${syncPreview.windowization?.net_windows ?? 0} 窗。`),
+          h('div', { 'data-sync-tier': 'simple' }, `简单档 ${syncTier('simple').windows} 窗 · ${syncTier('simple').model_id} · ${syncTier('simple').total_tokens} tokens · ${fmtMoney(syncTier('simple').estimated_usd)} · reasoning_effort=${syncTier('simple').settings?.reasoning_effort ?? 'high'}`),
+          h('div', { 'data-sync-tier': 'complex' }, `复杂档 ${syncTier('complex').windows} 窗 · ${syncTier('complex').model_id} · ${syncTier('complex').total_tokens} tokens · ${fmtMoney(syncTier('complex').estimated_usd)} · reasoning_effort=low, json_object`),
+          h('p', { 'data-sync-estimate': '1' }, `合计预估 ${syncPreview.estimate?.total_tokens ?? 0} tokens，约 ${fmtMoney(syncPreview.estimate?.estimated_usd)}。${syncPreview.estimate?.disclaimer ?? ''}`),
+          h('p', { className: 'hl-meta' }, `分批建议：${syncPreview.batching?.note ?? ''} 建议每批最多 ${syncPreview.batching?.suggested_max_windows ?? '?'} 窗，约 ${fmtMoney(syncPreview.batching?.suggested_max_usd)}。`),
+          h('button', { type: 'button', className: 'hl-btn primary', 'data-sync-confirm': '1', disabled: syncBusy || (syncPreview.windowization?.net_windows ?? 0) === 0, onClick: confirmExtract }, '确认提炼')) : null,
+        syncJobNote,
+        h('p', { className: 'hl-meta' }, '详情中的原始会话来源、节点键与逐字引文由 Pending 写入门禁保存；原文不会被本按钮改写。'))) : null
+
       if (!uiEnabled) {
         const notice = uiNoticeFor(uiNotice === 'forbidden' ? 403 : uiNotice === 'unavailable' ? 404 : null, { uiEnabled: false })
         return h('div', { className: 'hl-wrap' },
@@ -1002,12 +1341,19 @@ window.__ModuleLoader__.load({
               },
             }, memoDraft ? '收起导入' : '导入备忘'),
             h('button', {
+              type: 'button', className: 'hl-btn', 'data-hanlin-scan': '1',
+              disabled: loading || syncPreviewBusy || syncSubmitting,
+              onClick: openExtractSync,
+            }, '扫描 Agent 对话'),
+            h('button', {
               type: 'button',
               className: 'hl-btn',
               disabled: loading,
               onClick: () => load(),
             }, loading ? '刷新中...' : '刷新'))),
 
+        syncStatusBar,
+        syncPopup,
         memoDraft ? h('form', { className: 'hl-drawer', onSubmit: submitMemo },
           h('div', { className: 'hl-form-row' },
             h('label', null, '项目', h('select', {

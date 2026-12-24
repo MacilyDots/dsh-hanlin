@@ -5,11 +5,14 @@ import crypto from 'node:crypto'
 import {
   openMemoryStore, userGate, modelGate, createProjectScope, currentView, searchEntries,
   searchEntriesLegacy, queryBitemporal, neutralizeInstructionLike, layerAllowsType,
-  MEMORY_LAYERS, MEMORY_KINDS, checkMemory, SEARCH_ENGINES, createBridge, buildRuleSnapshot,
-  createWriteGate, isSensitiveText, revisionOf,
+  MEMORY_LAYERS, MEMORY_KINDS, checkMemory, SEARCH_ENGINES, createBridge, createProjectMetadataReader,
+  buildRuleSnapshot, isEffectiveRule, createWriteGate, isSensitiveText, revisionOf,
 } from './core/index.mjs'
 import { createAmcController, AMC_VERSION } from './core/amc-context.mjs'
 import { createEventCollector } from './core/amc-events.mjs'
+import { createHttpRoutes, suggestClassification } from './core/http-routes.mjs'
+import { resolveExtractSync, preview as previewExtractSync, summarizePreview, mergeStagedPending, createExtractJobManager } from './core/extract-sync.mjs'
+import { resolveProposalQueueDir, ingestProposalQueue } from './core/proposal-inbox.mjs'
 import { writeFileAtomicSync } from './core/atomic-write.mjs'
 import { buildHandoff, validateHandoff, renderHandoff } from './core/handoff.mjs'
 import { importMemo, matchesMemo, memoSourceQuery } from './core/import-memo.mjs'
@@ -23,8 +26,9 @@ import {
 } from './core/vpe-index.mjs'
 
 export const name = 'dsh-hanlin'
-export const version = '0.4.3'
+export const version = '0.5.0'
 export const inject = ['tools']
+export { suggestClassification }
 
 export function finalizeSubmitReceipt(_exec, outcome) {
   if (!outcome) return undefined
@@ -59,23 +63,6 @@ const REVOCATION_CONTRACT = Object.freeze({
   providerRetraction: 'NOT_POSSIBLE',
   notice: '停止新增注入；历史内容可能仍保留在会话并进入后续请求；本地撤权不能收回已发送给模型服务商的数据。',
 })
-
-export function suggestClassification(entry = {}) {
-  const text = `${entry.title ?? ''} ${entry.content ?? ''}`
-  const note = String(entry.source?.note ?? '')
-  // 原词表把"约定/偏好/规范/纪律/结论"这类日常词判成律令或决策，
-  // 生活文本会被误升级到 M4 最高优先级段。M4 只认强约束语义；决策只认明确裁决词。
-  if (/target=user/i.test(note) || /(禁止|必须|永远不要|切勿|严禁|不得|不允许|务必|一律不)/.test(text)) {
-    return { layer: 'M4', kind: 'Rule', reason: '含强约束/禁止语义或源自 USER.md' }
-  }
-  if (/(决定|裁决|选用|弃用|替代|切换|采用|架构定|方案定|结论是|定为|敲定)/.test(text)) {
-    return { layer: 'M3', kind: 'Decision', reason: '含决策/方案裁决语义' }
-  }
-  if (/(待办|下一步|当前任务|临时|正在|尚未完成|进行中|还没做完)/.test(text)) {
-    return { layer: 'M1', kind: 'Claim', reason: '含短期任务/进度语义' }
-  }
-  return { layer: 'M2', kind: 'Fact', reason: '项目事实/技术根因' }
-}
 
 function trustedFromExec(exec) {
   const session = exec?.agent?.session
@@ -144,6 +131,10 @@ export function apply(ctx, config = {}) {
   const dataDir = resolveDataDir(config, ctx)
   prepareDataDir(dataDir)
   const scope = createProjectScope(Array.isArray(config.projectRoots) ? config.projectRoots : [])
+  const knownProjects = new Set(
+    (Array.isArray(config.projectRoots) ? config.projectRoots : [])
+      .map((r) => (r && typeof r.projectId === 'string' ? r.projectId.trim() : '')).filter(Boolean),
+  )
   const vpeEnabled = config.vpe?.enabled === true
   const maintenanceTickets = new Set()
   // 维护通道：vpe 的 restore/import（scope=vpe-restore）与 UI 的物理清理（scope=purge）。
@@ -169,6 +160,24 @@ export function apply(ctx, config = {}) {
     gate: userGate({ source: 'dsh-hanlin-instance' }),
     maintenanceVerifier,
   })
+  const proposalQueueDir = resolveProposalQueueDir(config)
+  let lastProposalInbox = { queueDir: proposalQueueDir, scanned: 0, ingested: 0, duplicates: 0, held: 0 }
+  const syncProposalInbox = () => {
+    if (!proposalQueueDir) return lastProposalInbox
+    try {
+      const report = ingestProposalQueue({
+        queueDir: proposalQueueDir,
+        store,
+        modelGate,
+        fallbackProjectId: [...knownProjects][0] ?? null,
+      })
+      if (report.scanned > 0) lastProposalInbox = report
+      return report
+    } catch {
+      return lastProposalInbox
+    }
+  }
+  syncProposalInbox()
   const revokedFile = path.join(dataDir, 'revoked-sessions.json')
   // 撤权状态只有两种合法形态：可信的集合（含「首次运行、文件尚不存在」的空集），
   // 或「不可信」。绝不允许读取/解析失败退化成空集——那等于把所有已撤权会话重新放行。
@@ -441,7 +450,7 @@ export function apply(ctx, config = {}) {
     }
     ctx.provide('hanlinAmc', {
       version: AMC_VERSION,
-      pluginVersion: '0.4.3',
+      pluginVersion: '0.4.4',
       status() {
         return disposed ? { ok: false, code: 'CLOSED' } : {
           ok: true, enabled: true, stats: amc.stats(),
@@ -751,23 +760,102 @@ export function apply(ctx, config = {}) {
       })
     }
   }
+  const resolveAuthorityContext = (missingAuthorityCode = 'UNAUTHORIZED') => async (request) => {
+    if (disposed) return closed()
+    const authority = ctx.get?.('hanlinBridgeAuthority')
+    if (typeof authority?.resolveTrustedContext !== 'function') {
+      return { ok: false, code: missingAuthorityCode }
+    }
+    if (revocationState !== 'ready') {
+      return { ok: false, code: missingAuthorityCode === 'UNAUTHORIZED' ? 'UNAUTHORIZED' : 'REVOCATION_UNAVAILABLE' }
+    }
+    const grant = await authority.resolveTrustedContext(request)
+    if (disposed) return closed()
+    if (revocationState !== 'ready') {
+      return { ok: false, code: missingAuthorityCode === 'UNAUTHORIZED' ? 'UNAUTHORIZED' : 'REVOCATION_UNAVAILABLE' }
+    }
+    if (grant?.ok === true && !isAuthorized(grant.sessionId)) return { ok: false, code: 'UNAUTHORIZED' }
+    return grant
+  }
   const bridge = createBridge({
     store,
     search: retrieve,
-    resolveTrustedContext: async (request) => {
-      if (disposed) return closed()
-      const authority = ctx.get?.('hanlinBridgeAuthority')
-      if (typeof authority?.resolveTrustedContext !== 'function') return { ok: false, code: 'UNAUTHORIZED' }
-      const grant = await authority.resolveTrustedContext(request)
-      if (disposed) return closed()
-      if (grant?.ok === true && !isAuthorized(grant.sessionId)) return { ok: false, code: 'UNAUTHORIZED' }
-      return grant
-    },
+    resolveTrustedContext: resolveAuthorityContext('UNAUTHORIZED'),
+  })
+  const projectMetadataReader = createProjectMetadataReader({
+    store,
+    knownProjects,
+    resolveTrustedContext: resolveAuthorityContext('AUTHORITY_UNAVAILABLE'),
   })
   const service = {
     owner: 'hanlin',
-    version: '0.4.3',
+    version: '0.5.0',
     bridge,
+    // D016: local host-only global read. This is separate from Bridge v1's
+    // session/term grant; it has no project, no submit, and no raw-file path.
+    globalReadOnly: (() => {
+      const authority = () => (() => { try { return ctx.get?.('hanlinGlobalReadOnlyAuthority') ?? null; } catch { return null; } })();
+      const effective = () => store.all().filter((row) => row.scope === 'global'
+        && (row.projectId ?? null) === null && isEffectiveRule(row, Date.now()));
+      const grantFile = () => {
+        const cfg = config.hanlinGlobalRead;
+        if (cfg?.enabled !== true || typeof cfg.grantFile !== 'string' || !path.isAbsolute(cfg.grantFile)) return false;
+        try {
+          const root = fs.realpathSync.native(dataDir);
+          const file = fs.realpathSync.native(path.resolve(cfg.grantFile));
+          const rel = path.relative(root, file);
+          if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
+          const stat = fs.lstatSync(file, { bigint: true });
+          if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== 0n) return false;
+          if (typeof config.revocationFile === 'string' && config.revocationFile) {
+            try { fs.lstatSync(config.revocationFile); return false; } catch (error) { if (error.code !== 'ENOENT') return false; }
+          }
+          return true;
+        } catch { return false; }
+      };
+      const authorize = async (capability, hostContext) => {
+        if (disposed) return { ok: false, error: { code: 'CLOSED' } };
+        if (!grantFile()) return { ok: false, error: { code: 'UNAUTHORIZED' } };
+        const host = authority();
+        if (typeof host?.resolveTrustedContext !== 'function') return { ok: false, error: { code: 'AUTHORITY_UNAVAILABLE' } };
+        const grant = await host.resolveTrustedContext({ capability, hostContext });
+        if (disposed || !grant?.ok || grant.localHost !== true || grant.globalReadOnly !== true
+            || typeof grant.grantRevision !== 'string' || !grantFile()) return { ok: false, error: { code: 'UNAUTHORIZED' } };
+        return { ok: true, grant };
+      };
+      return Object.freeze({
+        async search(request, hostContext) {
+          if (request?.contractVersion !== 1) return { ok: false, error: { code: 'VERSION_MISMATCH' } };
+          const before = await authorize('search', hostContext);
+          if (!before.ok) return before;
+          const q = typeof request.query?.q === 'string' ? request.query.q.slice(0, 200) : '';
+          const rows = effective();
+          const entries = retrieve(rows, { q, limit: 40 }).map((entry) => ({
+            id: entry.id, title: (typeof entry.title === 'string' && entry.title) || entry.id, revision: revisionOf(entry),
+          }));
+          const after = await authorize('search', hostContext);
+          if (!after.ok || after.grant.grantRevision !== before.grant.grantRevision) return { ok: false, error: { code: 'UNAUTHORIZED' } };
+          return { ok: true, globalOnly: true, grantRevision: after.grant.grantRevision, entries };
+        },
+        async getEntry(request, hostContext) {
+          if (request?.contractVersion !== 1 || typeof request.id !== 'string') return { ok: false, error: { code: 'INVALID' } };
+          const before = await authorize('getEntry', hostContext);
+          if (!before.ok) return before;
+          const row = effective().find((entry) => entry.id === request.id);
+          if (!row) return { ok: false, error: { code: 'NOT_FOUND' } };
+          const { id, title, content } = row;
+          const revision = revisionOf(row);
+          const after = await authorize('getEntry', hostContext);
+          if (!after.ok || after.grant.grantRevision !== before.grant.grantRevision) return { ok: false, error: { code: 'UNAUTHORIZED' } };
+          return { ok: true, globalOnly: true, grantRevision: after.grant.grantRevision,
+            entry: { id, title: (typeof title === 'string' && title) || id, revision, content } };
+        },
+      });
+    })(),
+    readProjectMetadata(request, hostContext) {
+      if (disposed) return Promise.resolve({ ok: false, error: { code: 'CLOSED', message: '插件已卸载' } })
+      return projectMetadataReader.readProjectMetadata(request, hostContext)
+    },
     getRuleSnapshot(trusted = {}) {
       if (disposed) return closed()
       if (!trustedReadGate(trusted)) return { ok: false, code: 'UNAUTHORIZED' }
@@ -1272,431 +1360,39 @@ export function apply(ctx, config = {}) {
     if (typeof promptCtx.effect === 'function') promptCtx.effect(() => dispose)
   })
 
+  // 0.4.5+：扫描提炼单飞后台任务。路由只启动/查询，不再阻塞 HTTP 响应直到整批完成。
+  const extractJobs = createExtractJobManager()
+
   const registerRoutes = (connection) => {
     if (!uiEnabled) return
     const fetchSvc = connection?.fetch
     if (!fetchSvc || typeof fetchSvc.register !== 'function') return
-    const json = (payload, status = 200) => new Response(JSON.stringify(payload), {
-      status,
-      headers: { 'content-type': 'application/json; charset=utf-8' },
-    })
-    const readBody = async (request) => { try { return await request.json() } catch { return null } }
-    const fromStore = (r) => {
-      if (r?.ok) return json(r)
-      const code = String(r?.code ?? '')
-      if (code === 'NOT_FOUND') return json(r, 404)
-      if (['LOCKED', 'REASON_REQUIRED', 'CAPACITY', 'LOCK_HELD', 'LOCK_LOST', 'COMMIT_UNCERTAIN'].includes(code)) return json(r, 409)
-      if (['ACTOR_DENIED', 'UNAUTHORIZED', 'CONFIRMATION_REQUIRED', 'MAINTENANCE_REQUIRED'].includes(code)) return json(r, 403)
-      return json(r, 400)
-    }
-    const route = (routePath, methods, handler) => {
-      disposers.push(fetchSvc.register({
-        path: `/api/dsh-hanlin${routePath}`,
-        methods,
-        requestBody: 'buffered',
-        fetch: async (request) => {
-          if (disposed) return json({ ok: false, code: 'CLOSED', error: '插件已卸载' }, 503)
-          try { return await handler(request) } catch (e) {
-            return json({ ok: false, code: e?.code ?? 'ERROR', error: String(e?.message ?? e) }, 400)
-          }
-        },
-      }))
-    }
-    const requireConfirm = (body) => (body?.confirm === true ? null : json({ ok: false, code: 'CONFIRMATION_REQUIRED', error: '写操作需要显式 confirm' }, 400))
-    // 请求正文不得自造项目归属。
-    // body.projectId 必须是已注册的 projectId；缺省时落到第一个注册项目。
-    // 没有任何注册项目时必须拒绝写入：projectId 为空的条目会被 AMC 的 visibleTo()
-    // 与模型检索同时排除，等于写进去就再也看不到了（此前返回 200 + ok:true）。
-    const knownProjects = new Set(
-      (Array.isArray(config.projectRoots) ? config.projectRoots : [])
-        .map((r) => (r && typeof r.projectId === 'string' ? r.projectId.trim() : '')).filter(Boolean),
-    )
-    const defaultProjectId = knownProjects.size ? [...knownProjects][0] : undefined
-    const resolveBodyProjectId = (raw) => {
-      if (typeof raw !== 'string' || !raw.trim()) {
-        if (!defaultProjectId) return { ok: false, code: 'NO_PROJECT_REGISTERED' }
-        return { ok: true, projectId: defaultProjectId }
-      }
-      const pid = raw.trim()
-      if (knownProjects.size && !knownProjects.has(pid)) return { ok: false, code: 'PROJECT_UNKNOWN' }
-      return { ok: true, projectId: pid }
-    }
-
-    route('/status', ['GET'], async () => {
-      const snap = service.status()
-      if (!snap?.ok) return fromStore(snap)
-      const projectRoots = Array.isArray(config.projectRoots) ? config.projectRoots : []
-      return json({ ...snap, projectRoots })
-    })
-
-    route('/list', ['GET'], async (request) => {
-      const u = new URL(request.url, 'http://localhost')
-      const q = (u.searchParams.get('q') ?? '').trim()
-      const status = u.searchParams.get('status') ?? 'all'
-      const layer = u.searchParams.get('layer') ?? ''
-      const limitRaw = Number(u.searchParams.get('limit'))
-      const limit = Math.min(200, Math.max(1, Number.isSafeInteger(limitRaw) && limitRaw > 0 ? limitRaw : 100))
-
-      let filtered = store.all()
-      let current = null
-      const sourceId = u.searchParams.get('sourceId')
-      const sourceVersion = u.searchParams.get('version')
-      const project = u.searchParams.get('projectId')
-      if (project !== null || sourceId !== null || sourceVersion !== null) {
-        const resolved = resolveBodyProjectId(project)
-        if (!resolved.ok || !knownProjects.has(resolved.projectId)) return fromStore({ ok: false, code: resolved.code ?? 'PROJECT_UNKNOWN' })
-        filtered = filtered.filter((entry) => entry.projectId === resolved.projectId)
-        if (sourceId !== null || sourceVersion !== null) {
-          const source = memoSourceQuery(sourceId, sourceVersion, { allVersions: true })
-          if (!source.ok) return fromStore(source)
-          filtered = filtered.filter((entry) => matchesMemo(entry, resolved.projectId, source))
-          if (sourceId !== null) {
-            const resolvedCurrent = resolveCurrent(store, resolved.projectId, sourceId)
-            if (!resolvedCurrent.ok) return fromStore(resolvedCurrent)
-            current = resolvedCurrent.current
-          }
-        }
-      }
-      if (status === 'locked') filtered = filtered.filter((e) => e.locked === true)
-      else if (status && status !== 'all') filtered = filtered.filter((e) => e.status === status)
-      if (layer) filtered = filtered.filter((e) => e.layer === layer)
-
-      let entries
-      if (q) {
-        // 注入行里的 mem-xxx id 必须能反查到条目。
-        const byId = /^mem-[0-9a-f-]+$/i.test(q)
-        entries = byId
-          ? filtered.filter((e) => e.id === q).slice(0, limit)
-          : retrieve(filtered, { q, limit })
-      } else {
-        entries = filtered.slice().sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, limit)
-      }
-      return json({
-        ok: true,
-        total: filtered.length,
-        counts: store.snapshot().counts,
-        ...(sourceId !== null ? { current } : {}),
-        // 附 rev，供 UI 与 AMC 注入行 [记忆 id rev=xxxxxxxx] 对齐核对。
-        entries: entries.map((e) => ({ ...e, rev: revisionOf(e).slice(0, 8), suggested: suggestClassification(e) })),
-      })
-    })
-
-    route('/entry', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const pidRes = resolveBodyProjectId(body.projectId)
-      if (!pidRes.ok) return json({ ok: false, code: pidRes.code, error: 'projectId 未注册，拒绝写入' }, 400)
-      const gate = userGate({ source: 'dsh-hanlin-ui', confirmed: true })
-      const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim() : undefined
-      const suggested = suggestClassification({ title, content: body.content })
-      let layer = MEMORY_LAYERS.includes(body.layer) ? body.layer : suggested.layer
-      let kind = MEMORY_KINDS.includes(body.kind) ? body.kind : (layer === 'M4' ? 'Rule' : suggested.kind)
-      if (!layerAllowsType(layer, kind)) {
-        layer = suggested.layer
-        kind = suggested.kind
-      }
-      const entryInput = {
-        layer,
-        kind,
-        title,
-        content: body.content,
-        projectId: pidRes.projectId,
-        scope: body.scope === 'global' && layer === 'M4' ? 'global' : 'project',
-        // taskStateScope 要求 source.kind='task'，但此前没有任何
-        // 产品入口能产生它（/entry 不收 source，submit 固定 session_ref），该分支是死代码。
-        // 这里补显式任务态入口：asTask=true 时写 source.kind='task' + taskId。
-        // 注意 store.add 会用 gate.sessionId（UI 为 null）填充 sessionId，taskStateScope
-        // 要求无 sessionId，UI 路径天然满足；工具路径不提供 asTask。
-        source: body.asTask === true
-          ? { kind: 'task', taskId: typeof body.taskId === 'string' && body.taskId.trim() ? body.taskId.trim() : undefined }
-          : undefined,
-      }
-      return fromStore(store.add(entryInput, { gate }))
-    })
-
-    // 导入备忘文本只产生候选，生效由人工审核。
-    route('/import-memo', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const pidRes = resolveBodyProjectId(body?.projectId)
-      if (!pidRes.ok || !knownProjects.has(pidRes.projectId)) return fromStore({ ok: false, code: pidRes.code ?? 'PROJECT_UNKNOWN' })
-      return fromStore(importMemo(store, dataDir, pidRes.projectId, {
-        sourceId: body?.sourceId,
-        version: body?.version,
-        markdown: body?.markdown,
-      }))
-    })
-
-    // 显式展开：按固定来源/版本读取精确原文。
-    route('/expand', ['GET'], async (request) => {
-      const u = new URL(request.url, 'http://localhost')
-      const pidRes = resolveBodyProjectId(u.searchParams.get('projectId'))
-      if (!pidRes.ok || !knownProjects.has(pidRes.projectId)) return fromStore({ ok: false, code: pidRes.code ?? 'PROJECT_UNKNOWN' })
-      return fromStore(readOriginal(store, dataDir, pidRes.projectId, {
-        sourceId: u.searchParams.get('sourceId') ?? '',
-        version: u.searchParams.get('version') ?? '',
-      }))
-    })
-
-    route('/verify', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.verify(uiTrusted, body.id, {
-        reason: body.reason,
-        title: body.title,
-        content: body.content,
-        layer: body.layer,
-        kind: body.kind,
-        scope: body.scope,
-      }))
-    })
-
-    route('/verify-batch', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const items = Array.isArray(body?.items) ? body.items.slice(0, 100) : []
-      if (items.length === 0) return json({ ok: false, error: '缺少待确认列表' }, 400)
-      const results = []
-      let succeeded = 0
-      let failed = 0
-      for (const item of items) {
-        const id = typeof item === 'string' ? item : item?.id
-        if (typeof id !== 'string' || !id) {
-          failed += 1
-          results.push({ id: id ?? null, ok: false, code: 'INVALID' })
-          continue
-        }
-        const r = service.verify(uiTrusted, id, {
-          reason: typeof item === 'object' ? (item.reason ?? body.reason ?? 'ui batch verify') : (body.reason ?? 'ui batch verify'),
-          title: typeof item === 'object' ? item.title : undefined,
-          content: typeof item === 'object' ? item.content : undefined,
-          layer: typeof item === 'object' ? item.layer : undefined,
-          kind: typeof item === 'object' ? item.kind : undefined,
-          scope: typeof item === 'object' ? item.scope : undefined,
-        })
-        if (r?.ok) succeeded += 1
-        else failed += 1
-        results.push({ id, ok: Boolean(r?.ok), code: r?.code ?? null })
-      }
-      return json({ ok: true, succeeded, failed, results })
-    })
-
-    // UI 改进：统一批量处理入口。待审核页的候选可批量确认/拒绝/归档，
-    // 避免逐条点击。reject/archive 只对 candidate 生效（active 需 invalidate/supersede）。
-    route('/batch', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const action = String(body?.action ?? '')
-      if (!['verify', 'reject', 'archive'].includes(action)) {
-        return json({ ok: false, error: 'action 必须是 verify/reject/archive' }, 400)
-      }
-      const items = Array.isArray(body?.items) ? body.items.slice(0, 200) : []
-      if (items.length === 0) return json({ ok: false, error: '缺少待处理列表' }, 400)
-      const results = []
-      let succeeded = 0
-      let failed = 0
-      for (const item of items) {
-        const id = typeof item === 'string' ? item : item?.id
-        if (typeof id !== 'string' || !id) {
-          failed += 1
-          results.push({ id: id ?? null, ok: false, code: 'INVALID' })
-          continue
-        }
-        let r
-        if (action === 'verify') {
-          r = service.verify(uiTrusted, id, {
-            reason: (typeof item === 'object' ? item?.reason : undefined) ?? body.reason ?? 'ui batch verify',
-            title: typeof item === 'object' ? item.title : undefined,
-            content: typeof item === 'object' ? item.content : undefined,
-            layer: typeof item === 'object' ? item.layer : undefined,
-            kind: typeof item === 'object' ? item.kind : undefined,
-            scope: typeof item === 'object' ? item.scope : undefined,
-          })
-        } else if (action === 'reject') {
-          r = service.reject(uiTrusted, id, body.reason ?? 'ui batch reject')
-        } else {
-          r = service.archive(uiTrusted, id, body.reason ?? 'ui batch archive')
-        }
-        if (r?.ok) succeeded += 1
-        else failed += 1
-        results.push({ id, ok: Boolean(r?.ok), code: r?.code ?? null })
-      }
-      return json({ ok: true, action, succeeded, failed, results })
-    })
-
-
-    // 物理清理失效/归档条目（不再只是标记状态）。
-    // 安全边界：只删 invalid/archived 且未锁定；active/locked 一律拒绝，必须走 archive/invalidate。
-    // flowOnly=true 只清 amc-event 来源的自动流水账。
-    route('/purge', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const flowOnly = body?.flowOnly === true
-      const ids = Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === 'string' && x) : []
-      if (!flowOnly && ids.length === 0) return json({ ok: false, error: '缺少 ids 或 flowOnly' }, 400)
-      const all = store.all()
-      const targetIds = new Set(ids)
-      const isFlow = (e) => String(e.source?.note ?? '').startsWith('amc-event:')
-      const deletable = (e) => !e.locked && ['invalid', 'archived'].includes(e.status)
-      const shouldRemove = (e) => (deletable(e) && (flowOnly ? isFlow(e) : targetIds.has(e.id)))
-      const removed = all.filter(shouldRemove)
-      if (removed.length === 0) {
-        return json({ ok: true, removed: 0, remaining: all.length, note: '没有符合条件的条目（需 invalid/archived 且未锁定）' })
-      }
-      const kept = all.filter((e) => !shouldRemove(e))
-      const ticket = { id: crypto.randomUUID(), at: Date.now(), scope: 'purge' }
-      maintenanceTickets.add(ticket.id)
-      try {
-        const r = store.replaceSnapshot({ version: 1, entries: kept }, { gate: purgeMaintenanceGate, maintenanceAuth: ticket })
-        if (!r?.ok) return fromStore(r)
-        return json({ ok: true, removed: removed.length, remaining: kept.length })
-      } finally {
-        maintenanceTickets.delete(ticket.id)
-      }
-    })
-    route('/lock', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.setLock(uiTrusted, body.id, body.locked === true, body.reason))
-    })
-
-    route('/supersede', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      if (body.candidateId !== undefined) {
-        if (typeof body.candidateId !== 'string' || !body.candidateId) return fromStore({ ok: false, code: 'INVALID_REPLACEMENT_CANDIDATE' })
-        if (typeof body.reason !== 'string' || !body.reason.trim()) return fromStore({ ok: false, code: 'REASON_REQUIRED' })
-        return fromStore(service.supersede(uiTrusted, body.id, {}, body.reason, body.candidateId))
-      }
-      if (typeof body?.content !== 'string' || !body.content.trim()) return json({ ok: false, error: '缺少新内容' }, 400)
-      // 普通修订沿用原条目的层级/类别/项目/范围：只有显式传了的字段才覆盖。
-      // 此前这里给 layer/kind 兜底 M2/Fact、给 projectId 兜底首个注册项目，
-      // 于是一条 M3 Decision 只改正文就会掉成 M2 Fact，甚至被搬到别的项目下。
-      const hasBodyProject = typeof body.projectId === 'string' && body.projectId.trim().length > 0
-      if (hasBodyProject) {
-        const pidRes = resolveBodyProjectId(body.projectId)
-        if (!pidRes.ok) return json({ ok: false, code: pidRes.code, error: 'projectId 未注册，拒绝写入' }, 400)
-      }
-      const patch = {
-        content: body.content,
-        ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim() } : {}),
-        ...(MEMORY_LAYERS.includes(body.layer) ? { layer: body.layer } : {}),
-        ...(MEMORY_KINDS.includes(body.kind) ? { kind: body.kind } : {}),
-        ...(hasBodyProject ? { projectId: body.projectId.trim() } : {}),
-        ...(body.scope === 'global' ? { scope: 'global' } : {}),
-      }
-      return fromStore(service.supersede(uiTrusted, body.id, patch, body.reason))
-    })
-
-    route('/checkup', ['GET'], async () => {
-      // 只读：不写盘、不调模型、不自动整理；与 /status 同为无副作用读取。
-      const report = service.checkup(uiTrusted)
-      if (!report?.ok) return fromStore(report)
-      return json(report)
-    })
-
-    // 把只读诊断与紧急开关暴露给本机 UI。
-    route('/amc-status', ['GET'], async () => json({
-      ...(amc
-        ? { ok: true, paused, ...amc.stats() }
-        : { ok: false, code: 'AMC_DISABLED', paused }),
+    for (const spec of createHttpRoutes({
+      service,
+      store,
+      retrieve,
+      config,
+      knownProjects,
+      dataDir,
+      uiTrusted,
+      syncProposalInbox,
+      getProposalInbox: () => lastProposalInbox,
+      extractJobs,
+      extractRunDeps: {
+        modelGate, mergeStagedPending, fallbackProjectId: [...knownProjects][0] ?? null,
+      },
+      getAmc: () => amc,
+      getVpe: () => vpe,
+      isPaused: () => paused,
+      setPaused: (value) => { paused = value },
+      revocationDiagnostic,
       revocationContract: REVOCATION_CONTRACT,
-      revocation: revocationDiagnostic(),
-    }))
-    route('/revoke', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const sessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : ''
-      if (!sessionId) return json({ ok: false, code: 'INVALID_SESSION', error: '缺少 sessionId' }, 400)
-      const result = service.revoke(sessionId)
-      // 维护态下 revoke 被拒，返回 409 让调用方知道这是状态问题不是参数问题。
-      if (result?.ok === false && result.code === 'REVOCATION_STORE_MAINTENANCE_REQUIRED') return json(result, 409)
-      return json(result)
-    })
-    route('/revoke-recover', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const result = service.recoverRevocation(body ?? {})
-      // 非维护态调用是状态冲突（409），不是参数错误。
-      if (result?.ok === false && result.code === 'REVOCATION_STORE_NOT_IN_MAINTENANCE') return json(result, 409)
-      return json(result, result?.ok === false ? 400 : 200)
-    })
-    route('/vpe-status', ['GET'], async () => json(
-      vpe ? { ok: true, ...vpe.status() } : { ok: false, code: 'VPE_DISABLED' },
-    ))
-    route('/pause', ['POST'], async (request) => {
-      const denied = requireConfirm(await readBody(request))
-      if (denied) return denied
-      paused = true
-      return json({ ok: true, paused: true, scope: 'capture-and-injection' })
-    })
-    route('/resume', ['POST'], async (request) => {
-      const denied = requireConfirm(await readBody(request))
-      if (denied) return denied
-      paused = false
-      return json({ ok: true, paused: false })
-    })
-
-    route('/reject', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.reject(uiTrusted, body.id, body.reason ?? 'ui reject'))
-    })
-
-    route('/restore', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason : 'ui restore'
-      return fromStore(service.restore(uiTrusted, body.id, reason))
-    })
-
-    route('/archive', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      if (typeof body?.id !== 'string' || !body.id) return json({ ok: false, error: '缺少 id' }, 400)
-      return fromStore(service.archive(uiTrusted, body.id, body.reason))
-    })
-
-    route('/handoff/export', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
-      const trusted = { ...uiTrusted, cwd: typeof body?.cwd === 'string' ? body.cwd : null }
-      return fromStore(service.exportHandoff(trusted, { sessionId, projectId: typeof body?.projectId === 'string' ? body.projectId : null }))
-    })
-
-    route('/handoff/load', ['POST'], async (request) => {
-      const body = await readBody(request)
-      const denied = requireConfirm(body)
-      if (denied) return denied
-      const trusted = { ...uiTrusted, cwd: typeof body?.cwd === 'string' ? body.cwd : null }
-      return fromStore(service.loadHandoff(trusted, { sessionId: body?.sessionId ?? '', handoffId: body?.handoffId ?? '' }))
-    })
-
-    route('/handoff/status', ['GET'], async (request) => {
-      const url = new URL(request.url ?? '/', 'http://localhost')
-      const sessionId = url.searchParams.get('sessionId') ?? ''
-      return fromStore(service.handoffStatus(sessionId))
-    })
+      maintenanceTickets,
+      purgeMaintenanceGate,
+      isDisposed: () => disposed,
+      mode: 'plugin',
+      includeHostExtensions: true,
+    })) disposers.push(fetchSvc.register(spec))
   }
 
   // LIFECYCLE: connection may become available after this plugin loads. Register
@@ -1709,12 +1405,9 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => () => {
     disposed = true
+    try { extractJobs.dispose() } catch {}
     for (const d of disposers.splice(0).reverse()) { try { d() } catch {} }
     try { store.close() } catch {}
   })
   return service
 }
-
-
-
-

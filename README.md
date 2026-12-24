@@ -10,8 +10,8 @@
 
 ## 当前状态
 
-- **v0.4.3 已发布**：[GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 提供安装包 `dsh-hanlin-0.4.3.tgz`，npm registry 也已发布 `0.4.3`（`latest=0.4.3`）。本次更新仅包含 AMC 系统到期记录注入修复。
-- **main 上尚未发布的功能**：项目备忘与按项目绑定的只读 MCP 已合入 main（PR #6），尚未随 v0.4.3 发布。详见[项目备忘版本与本地只读 MCP](#项目备忘版本与本地只读-mcp)。
+- **最新版本 v0.5.0**：在 `v0.4.3` 基础上正式合入**短事务锁并发读写**、**独立按需审阅工作台**、**外部提案收件箱**、版本化项目备忘与本地只读 MCP（[PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)）、主动提炼回执（[PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)）、精简卡片（[PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)）及可选外接扫描服务桥接。详见 [v0.5.0 更新](#v050-更新) 与 [CHANGELOG.md](CHANGELOG.md#050)。
+- **零重依赖边界**：后端核心保持 **0 第三方 npm 运行时依赖**（纯 Node.js ESM）；独立审阅台前端离线内置 React 18.2.0 / ReactDOM 18.2.0（MIT，许可见 `assets/standalone/THIRD-PARTY-NOTICES.md`），无需构建链或联网加载 CDN。
 - **长期设计**：翰林把记忆保存在本地，按 M0–M4 分层，并记录业务有效期和系统时间。默认按需检索，无后台收费模型调用。自动记忆循环（AMC）与带验证门禁的程序性经验（VPE）均可选，权威记忆的变更由人审核。
 
 ---
@@ -25,9 +25,20 @@
 3. **后台静默调模型**：空闲审查、每轮自动提取或后台压缩都会在无感知的情况下持续产生额外模型费用。
 4. **重型基础设施负担**：个人工作流并不需要单独维护向量数据库、embedding 服务或复杂的云端同步后端。
 
-**翰林院（`dsh-hanlin`）** 使用零第三方依赖的纯 ESM 核心：默认按需检索、零后台模型调用；同时提供可选的**自动记忆循环（AMC）**与**程序性经验学习（VPE）**，由用户自主决定是否开启。
+**翰林院（`dsh-hanlin`）** 后端采用零第三方运行时依赖的纯 ESM 核心：默认按需检索、零后台模型调用；同时提供可选的**自动记忆循环（AMC）**、**程序性经验学习（VPE）**与**独立按需审阅台**，由用户自主决定是否开启。
 
 ---
+
+## v0.5.0 更新
+
+- **短事务锁与并发读写**：`memory-store.mjs` 默认切换为按次短事务锁（`lockMode: 'short'`）并带组合指纹自动重载，DSH 与独立审阅台可并发安全读写同一份 `memory.json`，不再常驻占用 `memory.json.lock`；维护态保留 `lockMode: 'exclusive'`。
+- **独立按需审阅工作台（无需打开 DSH 即可审批记忆）**：
+  - 启动方式：`node --no-warnings=ExperimentalWarning tools/hanlin-ui.mjs --data-dir "<绝对路径>"`（Windows 可直接用 `tools/start-hanlin-ui.cmd`）；
+  - 仅监听 `127.0.0.1` 随机端口，一次性启动 Token 换 `HttpOnly; SameSite=Strict` Cookie，强制 `Host`/`Origin` 与 CSP 防护；通过 SSE 心跳与宽限期在关闭窗口约 25 秒后自动退出，0 后台常驻进程。
+- **外部提案收件箱**：可配置隔离提案目录（`proposalQueueDir`），通过非阻塞队列短锁并发吸收外部 Agent 提交的待审提案进入 `Pending` 队列，绝不自动晋升。
+- **项目备忘、本地只读 MCP 与卡片精简**：正式合入 [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)（版本化备忘与 `hanlin_current`/`hanlin_evidence` 只读 MCP）、[PR #8](https://github.com/MacilyDots/dsh-hanlin/pull/8)（主动提炼与准确回执）、[PR #9](https://github.com/MacilyDots/dsh-hanlin/pull/9)（两行折叠卡片），并支持结构化 JSON 记忆优先显示 `summary`。
+- **可选外接扫描桥接**：支持接入外部本地扫描服务执行两段式「免费预估 → 人工确认 → 后台入待审队列」。该能力依赖尚未公开发布的外部本地扫描组件，未配置时自动降级显示不可用，不影响全部核心记忆管理与独立审阅功能。
+- **安全边界不变**：`AMC-HOST-P0-01` 仍为 OPEN（AMC 默认关闭；撤权仅停止新增注入，无法收回已发送给模型服务商的历史上下文）。
 
 ## v0.4.3 更新
 
@@ -163,6 +174,8 @@
 
 v0.4.3 要求 Node.js 22 或以上、DSH `0.2.2-rc.5` 或以上。在目标 profile 目录运行 `npm install dsh-hanlin` 即安装 `0.4.3`。也可以下载 [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 的 `dsh-hanlin-0.4.3.tgz`，运行 `npm install ./dsh-hanlin-0.4.3.tgz`。
 
+v0.4.4 候选包只在工作包的隔离目录里验证；不要用它替换生产 0.4.3。
+
 安装后，在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置。
 
 ### 新安装默认状态（保守策略）
@@ -269,7 +282,7 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 
 ## 项目备忘版本与本地只读 MCP
 
-此节适用于 main 分支源码，v0.4.3 的发布包不含此功能。[PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+此节适用于 v0.4.4 未发布候选（主线含 PR #6），v0.4.3 的发布包不含此功能。
 
 「导入备忘」支持把带来源 ID 与版本号的 Markdown 备忘导入指定项目。导入新版本会产生待审核候选；用户可从「翰林」页签确认该候选替代同源现行版本。每个版本保留来源标记和原文 SHA-256，旧版本可按确切版本读取，不会自动跳转到新版。
 

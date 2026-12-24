@@ -1,9 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { searchEntries } from './memory-model.mjs'
+import { currentView, searchEntries } from './memory-model.mjs'
+import { matchesMemo, memoSourceQuery } from './import-memo.mjs'
 import { isEffectiveRule } from './rules.mjs'
 import { modelGate } from './policy.mjs'
 
 export const BRIDGE_CONTRACT_VERSION = 1
+export const PROJECT_METADATA_CAPABILITY = 'readProjectMetadata'
+export const PROJECT_METADATA_LIMIT_DEFAULT = 50
+export const PROJECT_METADATA_LIMIT_MAX = 100
 export const BRIDGE_CAPABILITIES = Object.freeze([
   'getCapabilities', 'search', 'getEntry', 'submitCandidate', 'getRuleSnapshot', 'getChangesSince',
 ])
@@ -83,19 +87,9 @@ export function getCapabilities() {
   }
 }
 
-/** The host authenticates hostContext separately and resolves the current grant on every call. */
-export function createBridge({ store, resolveTrustedContext, search = searchEntries, submit } = {}) {
-  if (typeof store?.all !== 'function' || (submit === undefined && typeof store.add !== 'function')) {
-    throw new TypeError('Bridge 需要公开 memory store 方法')
-  }
-  if (typeof resolveTrustedContext !== 'function' || typeof search !== 'function'
-    || (submit !== undefined && typeof submit !== 'function')) {
-    throw new TypeError('Bridge 需要有效的宿主回调')
-  }
-  const commit = submit ?? ((entry, { gate }) => store.add(entry, { gate, trustedSource: entry.source }))
-  const snapshots = new Map()
-
-  async function authorize(fences, capability, hostContext, before) {
+/** Shared pre-call / pre-return authorization fence for Bridge v1 and read-only metadata projections. */
+function createAuthorizer({ store, resolveTrustedContext, knownCapabilities }) {
+  return async function authorize(fences, capability, hostContext, before) {
     let raw
     try {
       raw = await resolveTrustedContext({ capability, hostContext, ...fences })
@@ -112,7 +106,7 @@ export function createBridge({ store, resolveTrustedContext, search = searchEntr
       || !epoch(raw.termEpoch) || !epoch(raw.writerEpoch)) {
       return failure('INVALID_GRANT', '宿主未提供有效的活动任期及完整闸门')
     }
-    const allowedCapabilities = BRIDGE_CAPABILITIES.filter((item) => Array.isArray(raw.allowedCapabilities)
+    const allowedCapabilities = knownCapabilities.filter((item) => Array.isArray(raw.allowedCapabilities)
       && raw.allowedCapabilities.includes(item))
     if (!allowedCapabilities.includes(capability)) return failure('CAPABILITY_DENIED', '该调用方未获此能力授权')
     if (capability === 'submitCandidate' && raw.canSubmitCandidate !== true) {
@@ -140,7 +134,15 @@ export function createBridge({ store, resolveTrustedContext, search = searchEntr
       if (Object.hasOwn(fences, field) && fences[field] !== access[field]) return failure(fenceCodes[i])
     }
     if (typeof store.writerInfo === 'function') {
-      if (store.writerInfo().epoch !== access.writerEpoch) {
+      const writer = store.writerInfo()
+      // Exclusive maintenance keeps one epoch for the whole store lifetime.
+      // Short transactions advance the monotonic epoch after every commit, so
+      // a grant captured at open remains valid exactly while disk epoch never
+      // rolls behind it; a stale/restored lower epoch still fails closed.
+      const writerValid = writer.lockMode === 'short'
+        ? writer.epoch >= access.writerEpoch
+        : writer.epoch === access.writerEpoch
+      if (!writerValid) {
         return failure('STALE_WRITER_EPOCH', '写入世代已失效')
       }
     } else if (Object.hasOwn(fences, 'writerEpoch') || epoch(raw.writerEpoch)) {
@@ -148,6 +150,20 @@ export function createBridge({ store, resolveTrustedContext, search = searchEntr
     }
     return { ok: true, access }
   }
+}
+
+/** The host authenticates hostContext separately and resolves the current grant on every call. */
+export function createBridge({ store, resolveTrustedContext, search = searchEntries, submit } = {}) {
+  if (typeof store?.all !== 'function' || (submit === undefined && typeof store.add !== 'function')) {
+    throw new TypeError('Bridge 需要公开 memory store 方法')
+  }
+  if (typeof resolveTrustedContext !== 'function' || typeof search !== 'function'
+    || (submit !== undefined && typeof submit !== 'function')) {
+    throw new TypeError('Bridge 需要有效的宿主回调')
+  }
+  const commit = submit ?? ((entry, { gate }) => store.add(entry, { gate, trustedSource: entry.source }))
+  const snapshots = new Map()
+  const authorize = createAuthorizer({ store, resolveTrustedContext, knownCapabilities: BRIDGE_CAPABILITIES })
 
   function operation(capability, run) {
     return async (request, hostContext) => {
@@ -311,4 +327,111 @@ export function createBridge({ store, resolveTrustedContext, search = searchEntr
   return Object.freeze({
     getCapabilities, handshake, search: searchMemory, getEntry, submitCandidate, getRuleSnapshot, getChangesSince,
   })
+}
+
+/**
+ * Authorized metadata-only project reader:
+ * - Reuses hanlinBridgeAuthority pre-call authorization and pre-return recheck.
+ * - Filters strictly via currentView() for one explicitly authorized project (no global M4, no cross-project leak).
+ * - Returns only count and bounded entryIds; never returns titles, contents, markdown, or global counts.
+ */
+export function createProjectMetadataReader({ store, resolveTrustedContext, knownProjects = null, now = () => Date.now() } = {}) {
+  if (typeof store?.all !== 'function') {
+    throw new TypeError('ProjectMetadataReader 需要公开 memory store.all() 方法')
+  }
+  if (typeof resolveTrustedContext !== 'function') {
+    throw new TypeError('ProjectMetadataReader 需要有效的宿主授权解析回调')
+  }
+  if (knownProjects !== null && !(knownProjects instanceof Set)) {
+    throw new TypeError('knownProjects 必须是 Set 或 null')
+  }
+  const authorize = createAuthorizer({
+    store,
+    resolveTrustedContext,
+    knownCapabilities: [PROJECT_METADATA_CAPABILITY],
+  })
+
+  async function readProjectMetadata(request, hostContext) {
+    if (!record(request) || request.contractVersion !== BRIDGE_CONTRACT_VERSION) {
+      return failure('VERSION_MISMATCH', '需要 Bridge Contract v1')
+    }
+    if (!nonempty(request.projectId)) {
+      return failure('INVALID', 'projectId 必须是非空字符串')
+    }
+    let sourceId = null
+    let sourceQuery = null
+    if (request.sourceId !== undefined && request.sourceId !== null) {
+      const parsed = memoSourceQuery(request.sourceId, null, { allVersions: true })
+      if (!parsed.ok) return failure(parsed.code ?? 'INVALID_SOURCE', parsed.message ?? 'sourceId 非法')
+      sourceId = request.sourceId
+      sourceQuery = parsed
+    }
+    let limit = PROJECT_METADATA_LIMIT_DEFAULT
+    if (request.limit !== undefined) {
+      if (!Number.isSafeInteger(request.limit) || request.limit < 1) {
+        return failure('INVALID', 'limit 必须是正整数')
+      }
+      limit = Math.min(PROJECT_METADATA_LIMIT_MAX, request.limit)
+    }
+
+    const projectId = request.projectId
+    const fences = pick(request, fenceFields)
+    try {
+      const before = await authorize(fences, PROJECT_METADATA_CAPABILITY, hostContext)
+      if (!before.ok) return before
+      if (!before.access.visibleProjects.includes(projectId)) {
+        return failure('SCOPE_DENIED', '调用方未获该显式项目的只读元数据授权')
+      }
+      if (knownProjects !== null) {
+        if (knownProjects.size === 0) return failure('NO_PROJECT_REGISTERED', '翰林未注册任何项目，拒绝返回计数')
+        if (!knownProjects.has(projectId)) return failure('PROJECT_UNKNOWN', 'projectId 未在翰林注册')
+      }
+
+      const checkedAt = Number(now())
+      const projectEntries = store.all().filter((entry) => entry
+        && (entry.scope ?? 'project') === 'project'
+        && entry.projectId === projectId)
+      let effective
+      let currentVersion = null
+      if (sourceQuery) {
+        const matched = projectEntries.filter((entry) => matchesMemo(entry, projectId, sourceQuery))
+        const active = currentView(matched, checkedAt)
+        if (active.length > 1) return failure('MULTIPLE_CURRENT', '同一来源存在多条现行有效条目')
+        effective = active
+        currentVersion = active[0]?.source?.versionId ?? null
+      } else {
+        effective = currentView(projectEntries, checkedAt)
+      }
+
+      const sorted = effective.slice().sort(byId)
+      const count = sorted.length
+      const entryIds = sorted.slice(0, limit).map((entry) => entry.id)
+      const truncated = count > entryIds.length
+
+      // Return-time recheck: revoke, rollover, or scope narrowing must withhold projected counts and IDs.
+      const after = await authorize(fences, PROJECT_METADATA_CAPABILITY, hostContext, before.access)
+      if (!after.ok) return after
+      if (!after.access.visibleProjects.includes(projectId)) {
+        return failure('SCOPE_CHANGED', '调用期间显式项目授权已变化')
+      }
+
+      return {
+        ok: true,
+        status: 'ok',
+        projectId,
+        sourceId,
+        view: 'current_effective',
+        count,
+        entryIds,
+        truncated,
+        currentVersion,
+        authorizationRevision: after.access.authorizationRevision,
+        checkedAt,
+      }
+    } catch (error) {
+      return failure(typeof error?.code === 'string' ? error.code : 'BRIDGE_FAILED', '只读项目元数据读取失败')
+    }
+  }
+
+  return Object.freeze({ readProjectMetadata })
 }

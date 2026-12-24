@@ -147,6 +147,7 @@ const LONG = [
   '如果条目属于其他项目、已经归档或业务有效期结束，则一律不进入命中集合；命中集合为空时注入空快照而不是放宽范围。',
 ].join('')
 const PREFIX = '短正文前缀条目在窄屏需要换行后才能展开读全，这一句故意写得足够长，中文在窄面板里会折成三行以上，但总字符数低于旧版一百八十字符的截断阈值。'
+const STRUCTURED = JSON.stringify({ summary: '结构化提炼的可读摘要', evidence: [{ quote: '完整引文只在详情呈现' }], decision_maker: 'human' })
 const rows = [
   { id: 'mem-syn-short', layer: 'M2', kind: 'Fact', status: 'candidate', approval: 'Pending', verification: 'Unverified', projectId: 'proj-synthetic-a', title: '短条目', content: '短条目：只有一个句子的候选', actor: 'model', version: 1, locked: false, validAt: T0, invalidAt: null, createdAt: T0, updatedAt: T0, suggested: { layer: 'M2', kind: 'Fact', reason: 'synthetic' } },
   { id: 'mem-syn-long', layer: 'M3', kind: 'Decision', status: 'active', approval: 'Approved', verification: 'Verified', projectId: 'proj-synthetic-a', title: '检索范围必须按项目隔离', content: LONG, actor: 'user', version: 3, locked: false, validAt: T0, invalidAt: T0 + 86400000 * 400, createdAt: T0, updatedAt: T0 + 1000, rev: 'bbbb2222' },
@@ -155,6 +156,7 @@ const rows = [
   { id: 'mem-syn-rejected', layer: 'M2', kind: 'Fact', status: 'candidate', approval: 'Rejected', verification: 'Unverified', projectId: 'proj-synthetic-a', title: '被拒绝候选', content: '被拒绝候选保留状态徽标。', actor: 'model', version: 1, locked: false, validAt: T0, invalidAt: null, createdAt: T0, updatedAt: T0 + 4000, suggested: { layer: 'M2', kind: 'Fact', reason: 'synthetic' } },
   { id: 'mem-syn-archived', layer: 'M2', kind: 'Fact', status: 'archived', approval: 'NotRequired', verification: 'Unverified', projectId: 'proj-synthetic-a', title: '归档条目', content: '归档条目仍可提议恢复。', actor: 'user', version: 1, locked: false, validAt: T0, invalidAt: null, archivedAt: T0, createdAt: T0, updatedAt: T0 + 5000, rev: 'dddd4444' },
   { id: 'mem-syn-tiny', layer: 'M2', kind: 'Fact', status: 'active', approval: 'NotRequired', verification: 'Unverified', projectId: 'proj-synthetic-a', title: '极短记录', content: '很短的一条记录。', actor: 'user', version: 1, locked: false, validAt: T0, invalidAt: null, createdAt: T0, updatedAt: T0 + 6000 },
+  { id: 'mem-syn-structured', layer: 'M2', kind: 'Claim', status: 'candidate', approval: 'Pending', verification: 'Unverified', projectId: 'proj-synthetic-a', title: '结构化提炼', content: STRUCTURED, actor: 'model', version: 1, locked: false, validAt: T0, invalidAt: null, createdAt: T0, updatedAt: T0 + 6500 },
   { id: 'mem-syn-source', layer: 'M2', kind: 'Fact', status: 'candidate', approval: 'Pending', verification: 'Unverified', projectId: 'proj-synthetic-a', title: '来源原文候选', content: '候选记忆摘要。', actor: 'model', version: 1, locked: false, validAt: T0, invalidAt: null, createdAt: T0, updatedAt: T0 + 7000, source: { kind: 'project_fact', ref: 'hanlin-memo:source-1', versionId: 'v1', projectId: 'proj-synthetic-a', note: 'synthetic-source' } },
 ]
 const originalMarkdown = '# Synthetic source\n\n完整来源原文：这段文字只用于定向 UI 测试。'
@@ -168,7 +170,7 @@ globalThis.fetch = async (url, options = {}) => {
     return json({ ok: true })
   }
   reads.push(String(url))
-  if (tail.startsWith('/expand?')) return json({ ok: true, id: 'mem-syn-source', source: rows.at(-1).source, markdown: originalMarkdown })
+  if (tail.startsWith('/expand?')) return json({ ok: true, id: 'mem-syn-source', source: rows.find((r) => r.id === 'mem-syn-source').source, markdown: originalMarkdown })
   if (tail.startsWith('/status')) return json({ ok: true, uiEnabled: true, projectRoots: [{ projectId: 'proj-synthetic-a', root: '/synthetic/a' }] })
   if (tail.startsWith('/list')) return json({ ok: true, total: rows.length, counts: {}, entries: rows })
   return json({ ok: false })
@@ -218,6 +220,14 @@ assert.ok(preview('mem-syn-long'), 'long preview is CSS-clamped')
 assert.equal(textOf(preview('mem-syn-long')), LONG, 'folded DOM holds the full verbatim body')
 assert.equal(toggleButtons('mem-syn-long').length, 1, 'clipped body exposes exactly one toggle')
 assert.equal(toggleButtons('mem-syn-narrow').length, 0, 'short CJK body is not clipped at wide simulation')
+
+// Structured extraction is readable on the card; detail keeps every original character.
+const structuredCard = () => card('mem-syn-structured')
+assert.equal(textOf(preview('mem-syn-structured')), '结构化提炼的可读摘要')
+assert.ok(!textOf(preview('mem-syn-structured')).includes('{'), 'card does not expose raw JSON')
+buttons(structuredCard(), '详情')[0].props.onClick()
+assert.equal(textOf(withClass(structuredCard(), 'hl-detail-body')[0]), STRUCTURED, 'detail retains complete structured JSON')
+buttons(structuredCard(), '隐藏详情')[0].props.onClick()
 
 // Expand/collapse keeps the original string byte-for-byte.
 buttons(card('mem-syn-long'), '展开全文')[0].props.onClick()

@@ -39,5 +39,6 @@ export function neutralizeInstructionLike(text) {
   for (const re of SUSPECT_PATTERNS) {
     if (re.test(s)) { suspect = true; break }
   }
-  return { text: suspect ? `[DATA] ${s}` : s, suspect }
+  // 幂等：已带 [DATA] 前缀的文本不再重复加前缀（摘要/简报注入会再次过一遍）。
+  return { text: suspect ? (s.startsWith('[DATA] ') ? s : `[DATA] ${s}`) : s, suspect }
 }

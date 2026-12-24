@@ -1,3 +1,29 @@
+# dsh-hanlin v0.5.0
+
+本版是 `v0.4.3` 之后的首个正式大版本更新，重点解决「记忆治理强绑定 DSH 长写锁」问题，带来**短事务锁并发读写**、**脱离 DSH 亦可打开的独立按需审阅工作台**、**外部 Agent 提案收件箱**，并正式合入项目备忘版本回读、只读 MCP、折叠卡片与可选外接扫描桥接。
+
+完整变更清单见 [CHANGELOG.md](CHANGELOG.md#050)。
+
+## 核心更新
+
+- **短事务锁与并发一致性**：默认采用按次短锁与组合指纹自动重载，DSH 与独立审阅台可同时打开并安全读写同一份 `memory.json`，不再常驻占用 `memory.json.lock`。
+- **独立按需审阅工作台**：运行 `tools/start-hanlin-ui.cmd --data-dir <绝对路径>`（或 `node tools/hanlin-ui.mjs`）即可在本地 `127.0.0.1` 随机端口启动原版审阅面板，一次性 Token 换 `HttpOnly; SameSite=Strict` Cookie，关闭窗口约 25 秒后自动退出、0 后台残留进程。
+- **外部提案收件箱**：可配置隔离提案目录，由 DSH 与独立审阅台并发无冲突吸收外部 Agent 提案进入「待审核」队列，绝不自动晋升。
+- **合入 0.4.4 候选及后续改进**：版本化项目备忘与只读 MCP（`hanlin_current`、`hanlin_evidence`）、主动提炼回执、两行折叠卡片、结构化摘要展示与可选外接扫描服务桥接。
+
+## 安全边界与声明
+
+- **`AMC-HOST-P0-01`（OPEN）**：AMC 默认关闭；撤权只停止新增注入；宿主仍可能在后续请求中重发历史内容与压缩摘要中的旧记忆；本地撤权不删除历史，也不能收回已发送给模型服务商的数据。
+- **可选外接扫描能力**：界面中的「扫描 Agent 对话」依赖尚未单独公开发布的本地外部扫描服务（`extractSync`）；未配置时自动降级显示不可用，不影响全部核心记忆管理与独立审阅台功能。
+- **依赖说明**：后端保持 **0 第三方 npm 运行时依赖**；独立审阅台前端离线内置 React 18.2.0 / ReactDOM 18.2.0 production UMD（MIT，许可见 `assets/standalone/THIRD-PARTY-NOTICES.md`）。
+
+## 兼容性
+
+- Bridge Contract v1 保持兼容。
+- `memory.json`（version 1）与 `experience.json` 结构未变，0.4.x 数据可直接读取与回退。
+
+---
+
 # dsh-hanlin v0.4.3
 
 本版只包含已合入的 AMC 修复（PR #5）：AMC 注入排除系统时间上已到期的记录，稳定段与召回段都不再带入；有效记录仍照常注入。新增 `tests/amc-lifecycle.test.mjs` 覆盖到期/有效/业务失效/归档/替代边界。
