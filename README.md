@@ -174,7 +174,7 @@
 
 v0.4.3 要求 Node.js 22 或以上、DSH `0.2.2-rc.5` 或以上。在目标 profile 目录运行 `npm install dsh-hanlin` 即安装 `0.4.3`。也可以下载 [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) 的 `dsh-hanlin-0.4.3.tgz`，运行 `npm install ./dsh-hanlin-0.4.3.tgz`。
 
-v0.4.4 候选包只在工作包的隔离目录里验证；不要用它替换生产 0.4.3。
+v0.4.4 已正式发布，随后发布的 v0.5.0 包含其功能与后续更新。发布不会自动升级现有 DSH 安装。
 
 安装后，在 `dsh.profile.bundles` 中加入 `dsh-hanlin`，并在 profile 的 `cordis.patch.yml` 中配置。
 
@@ -282,7 +282,7 @@ node tools/manage.mjs import --data-dir <数据目录> --file <snapshot.json> --
 
 ## 项目备忘版本与本地只读 MCP
 
-此节适用于 v0.4.4 未发布候选（主线含 PR #6），v0.4.3 的发布包不含此功能。
+此功能从 v0.4.4 起提供；v0.4.3 的发布包不含此功能。
 
 「导入备忘」支持把带来源 ID 与版本号的 Markdown 备忘导入指定项目。导入新版本会产生待审核候选；用户可从「翰林」页签确认该候选替代同源现行版本。每个版本保留来源标记和原文 SHA-256，旧版本可按确切版本读取，不会自动跳转到新版。
 

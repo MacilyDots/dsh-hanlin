@@ -176,7 +176,7 @@ Hanlin keeps **layer (purpose)** and **kind (nature)** strictly separate to avoi
 
 v0.4.3 requires Node.js 22 or later and DSH `0.2.2-rc.5` or later. Run `npm install dsh-hanlin` from the target profile directory to install `0.4.3`. You can also download `dsh-hanlin-0.4.3.tgz` from [GitHub Release v0.4.3](https://github.com/MacilyDots/dsh-hanlin/releases/tag/v0.4.3) and run `npm install ./dsh-hanlin-0.4.3.tgz`.
 
-The v0.4.4 candidate is verified only inside the isolated workspace. Do not use it to replace a production v0.4.3 install.
+v0.4.4 was formally released, and the later v0.5.0 release includes its features and subsequent updates. A release does not automatically upgrade an existing DSH installation.
 
 After installing, add `dsh-hanlin` to `dsh.profile.bundles` and configure it in the profile's `cordis.patch.yml`.
 
@@ -285,7 +285,7 @@ node tools/manage.mjs import --data-dir <dir> --file backup.json --maintenance -
 
 ## Versioned project memos and local read-only MCP
 
-These features landed on `main` and are included in the local v0.4.4 candidate. They were absent from the v0.4.3 release. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
+These features are available starting with v0.4.4; they were absent from the v0.4.3 release. [PR #6](https://github.com/MacilyDots/dsh-hanlin/pull/6)
 
 The “Import memo” action accepts Markdown with a source ID and version. Importing a new version creates a review candidate. A user can confirm that candidate as the replacement for the current version of the same source from the Hanlin tab. Each version retains source metadata and the SHA-256 of its original text. Historical versions remain addressable by their exact version; reads never redirect silently to the latest text.
 
